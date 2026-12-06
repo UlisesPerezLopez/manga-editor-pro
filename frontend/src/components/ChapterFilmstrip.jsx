@@ -3,7 +3,7 @@
 // Muestra el progreso visual del capítulo activo agrupado por páginas, miniaturas en tiempo real
 // e interactividad para saltar entre viñetas o transferir al Editor de Páginas (Fabric.js).
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Film,
@@ -15,7 +15,8 @@ import {
   Sparkles,
   ExternalLink,
   Layers,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Plus
 } from 'lucide-react'
 import useProjectStore from '../store/projectStore'
 import { obtenerUrlImagen, vinetasAPI } from '../services/api'
@@ -27,16 +28,21 @@ export default function ChapterFilmstrip({
   vinetaActivaNum = 1,
   capitulos = [],
   onSeleccionarVineta,
-  onMaquetarPagina
+  onMaquetarPagina,
+  onAgregarVineta,
+  creandoVineta = false
 }) {
   const navigate = useNavigate()
   const {
     vinetasEstudio,
     vinetasCatalogo,
+    vinetasCatalogoProyectoId,
     capitulosGuiones,
     removerImagenVineta,
     limpiarTodasVinetasCapitulo
   } = useProjectStore()
+
+  const projId = proyecto?.id ? Number(proyecto.id) : null
 
   const [purgando, setPurgando] = useState(false)
 
@@ -83,6 +89,10 @@ export default function ChapterFilmstrip({
   // Estado de acordeones de páginas desplegadas (por defecto todas abiertas)
   const [paginasAbiertas, setPaginasAbiertas] = useState({})
 
+  useEffect(() => {
+    setPaginasAbiertas({})
+  }, [projId, capituloNum])
+
   const togglePagina = (pagNum) => {
     setPaginasAbiertas(prev => ({
       ...prev,
@@ -90,13 +100,11 @@ export default function ChapterFilmstrip({
     }))
   }
 
-  // 1. Obtener datos del capítulo activo y estructurar todas sus páginas y viñetas
+  // 1. Obtener datos del capítulo activo y estructurar todas sus páginas y viñetas (estrictamente aislado por proyecto)
   const estructuraCapitulo = useMemo(() => {
-    if (!capitulos || capitulos.length === 0) {
-      // Fallback básico si no hay capítulos cargados
+    if (!projId || !capitulos || capitulos.length === 0) {
       return [
-        { numero: 1, vinetas: [1, 2, 3, 4] },
-        { numero: 2, vinetas: [1, 2, 3, 4] }
+        { numero: 1, vinetas: [1, 2, 3, 4] }
       ]
     }
 
@@ -106,7 +114,13 @@ export default function ChapterFilmstrip({
       Number(c.numero_capitulo) === Number(capituloNum)
     ) || capitulos[Number(capituloNum) - 1] || capitulos[0]
 
-    let guion = capitulosGuiones?.[cap?.id] || capitulosGuiones?.[cap?.numero]
+    // Priorizar el guion del store SOLO si pertenece estrictamente a este proyecto
+    const guionStoreCand = capitulosGuiones?.[cap?.id] || capitulosGuiones?.[cap?.numero]
+    let guion =
+      guionStoreCand && (guionStoreCand._proyectoId === undefined || Number(guionStoreCand._proyectoId) === projId)
+        ? guionStoreCand
+        : null
+
     if (!guion && cap?.guion_json) {
       try {
         guion = typeof cap.guion_json === 'string' ? JSON.parse(cap.guion_json) : cap.guion_json
@@ -136,23 +150,25 @@ export default function ChapterFilmstrip({
     }
 
     return [
-      { numero: 1, vinetas: [1, 2, 3, 4] },
-      { numero: 2, vinetas: [1, 2, 3, 4] },
-      { numero: 3, vinetas: [1, 2, 3, 4] },
-      { numero: 4, vinetas: [1, 2, 3, 4] }
+      { numero: 1, vinetas: [1, 2, 3, 4] }
     ]
-  }, [capitulos, capituloNum, capitulosGuiones])
+  }, [projId, capitulos, capituloNum, capitulosGuiones])
 
-  // 2. Resolver mapa de imágenes por viñeta (combinando Zustand en memoria + catálogo BD)
+  // 2. Resolver mapa de imágenes por viñeta (combinando Zustand en memoria + catálogo BD, filtrado por projId)
   const infoVinetas = useMemo(() => {
     const mapa = {}
-    const projId = proyecto?.id || 1
+    if (!projId) return mapa
+
+    const catalogoSeguro =
+      vinetasCatalogoProyectoId === null || Number(vinetasCatalogoProyectoId) === projId
+        ? (vinetasCatalogo || []).filter(v => v.proyecto_id === undefined || Number(v.proyecto_id) === projId)
+        : []
 
     estructuraCapitulo.forEach(pag => {
       pag.vinetas.forEach(vNum => {
         const clave = `${projId}_${capituloNum}_${pag.numero}_${vNum}`
         const enMemoria = vinetasEstudio?.[clave]
-        const enCatalogo = (vinetasCatalogo || []).find(v =>
+        const enCatalogo = catalogoSeguro.find(v =>
           Number(v.capitulo_num) === Number(capituloNum) &&
           Number(v.pagina_num) === Number(pag.numero) &&
           Number(v.vineta_num) === Number(vNum)
@@ -171,17 +187,18 @@ export default function ChapterFilmstrip({
     })
 
     return mapa
-  }, [estructuraCapitulo, capituloNum, proyecto?.id, vinetasEstudio, vinetasCatalogo])
+  }, [estructuraCapitulo, capituloNum, projId, vinetasEstudio, vinetasCatalogo, vinetasCatalogoProyectoId])
 
   // 3. Métricas de Progreso del Capítulo
   const { totalVinetas, vinetasGeneradas, porcentajeProgreso } = useMemo(() => {
     let total = 0
     let generadas = 0
+    if (!projId) return { totalVinetas: 0, vinetasGeneradas: 0, porcentajeProgreso: 0 }
 
     estructuraCapitulo.forEach(pag => {
       pag.vinetas.forEach(vNum => {
         total++
-        const clave = `${proyecto?.id || 1}_${capituloNum}_${pag.numero}_${vNum}`
+        const clave = `${projId}_${capituloNum}_${pag.numero}_${vNum}`
         if (infoVinetas[clave]?.generada) {
           generadas++
         }
@@ -194,7 +211,7 @@ export default function ChapterFilmstrip({
       vinetasGeneradas: generadas,
       porcentajeProgreso: pct
     }
-  }, [estructuraCapitulo, infoVinetas, capituloNum, proyecto?.id])
+  }, [estructuraCapitulo, infoVinetas, capituloNum, projId])
 
   // 4. Manejador para transferir al Editor de Páginas
   const handleMaquetarPagina = (e, pagNum) => {
@@ -207,31 +224,61 @@ export default function ChapterFilmstrip({
   }
 
   return (
-    <aside className="w-full bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 rounded-2xl shadow-[4px_4px_0px_0px_rgba(0,0,0,0.85)] flex flex-col h-full max-h-[860px] overflow-hidden">
+    <aside
+      className="w-full rounded-2xl border shadow-md flex flex-col h-full max-h-[860px] overflow-hidden"
+      style={{
+        backgroundColor: 'var(--mep-surface)',
+        borderColor: 'var(--mep-border)',
+        color: 'var(--mep-text)',
+      }}
+    >
       
       {/* ── CABECERA DEL FILMSTRIP & PROGRESO DEL CAPÍTULO ── */}
-      <div className="p-3.5 border-b-2 border-slate-900 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80 space-y-2.5">
+      <div
+        className="p-3.5 border-b space-y-2.5"
+        style={{
+          backgroundColor: 'var(--mep-bg)',
+          borderColor: 'var(--mep-border)',
+        }}
+      >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg border-2 border-slate-900 bg-purple-600 text-white flex items-center justify-center shadow-[1px_1px_0px_0px_rgba(0,0,0,0.85)]">
+            <div
+              className="w-7 h-7 rounded-lg flex items-center justify-center shadow-xs shrink-0"
+              style={{
+                backgroundColor: 'var(--mep-accent)',
+                color: 'var(--mep-accent-text)',
+              }}
+            >
               <Film className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-titulo text-xs font-black uppercase tracking-wider text-slate-900 dark:text-white leading-tight">
+              <h3 className="font-titulo text-xs font-black uppercase tracking-wider leading-tight">
                 Dock de Producción
               </h3>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400 font-mono">
+              <p className="text-[10px] font-mono" style={{ color: 'var(--mep-text-muted)' }}>
                 Capítulo {capituloNum}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5">
-            <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
-              porcentajeProgreso === 100
-                ? 'border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                : 'border-purple-500/40 bg-purple-500/10 text-purple-600 dark:text-purple-300'
-            }`}>
+            <span
+              className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border"
+              style={
+                porcentajeProgreso === 100
+                  ? {
+                      borderColor: '#1D5241',
+                      backgroundColor: 'rgba(29, 82, 65, 0.14)',
+                      color: '#34D399',
+                    }
+                  : {
+                      borderColor: 'var(--mep-border)',
+                      backgroundColor: 'var(--mep-surface)',
+                      color: 'var(--mep-accent)',
+                    }
+              }
+            >
               {vinetasGeneradas}/{totalVinetas} ({porcentajeProgreso}%)
             </span>
             {vinetasGeneradas > 0 && (
@@ -239,7 +286,7 @@ export default function ChapterFilmstrip({
                 type="button"
                 onClick={handlePurgarTodoCapitulo}
                 disabled={purgando}
-                className="px-2 py-0.5 rounded-lg border border-red-800 bg-red-950/80 hover:bg-red-900 text-red-200 text-[10px] font-bold flex items-center gap-1 transition shadow cursor-pointer disabled:opacity-50"
+                className="px-2 py-0.5 rounded-lg border border-red-700/70 bg-red-950/80 hover:bg-red-900 text-red-200 text-[10px] font-bold flex items-center gap-1 transition shadow cursor-pointer disabled:opacity-50"
                 title="Eliminar todas las ilustraciones generadas de este capítulo"
               >
                 🧹 {purgando ? 'Purgando...' : 'Purgar Todo'}
@@ -250,13 +297,25 @@ export default function ChapterFilmstrip({
 
         {/* Barra de progreso de síntesis */}
         <div className="w-full space-y-1">
-          <div className="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden border border-slate-300 dark:border-slate-700">
+          <div
+            className="w-full h-2 rounded-full overflow-hidden border"
+            style={{
+              backgroundColor: 'var(--mep-surface)',
+              borderColor: 'var(--mep-border)',
+            }}
+          >
             <div
-              className="h-full bg-gradient-to-r from-purple-600 to-indigo-500 rounded-full transition-all duration-500"
-              style={{ width: `${porcentajeProgreso}%` }}
+              className="h-full rounded-full transition-all duration-500"
+              style={{
+                width: `${porcentajeProgreso}%`,
+                backgroundColor: 'var(--mep-accent)',
+              }}
             />
           </div>
-          <div className="flex justify-between items-center text-[9px] text-slate-500 dark:text-slate-400 font-mono">
+          <div
+            className="flex justify-between items-center text-[9px] font-mono"
+            style={{ color: 'var(--mep-text-muted)' }}
+          >
             <span>Viñetas generadas</span>
             <span>{totalVinetas - vinetasGeneradas} pendientes</span>
           </div>
@@ -264,7 +323,7 @@ export default function ChapterFilmstrip({
       </div>
 
       {/* ── LISTADO CON SCROLL AGRUPADO POR PÁGINAS ── */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-3 divide-y divide-slate-100 dark:divide-slate-800/60">
+      <div className="flex-1 overflow-y-auto custom-scrollbar p-3 space-y-3">
         {estructuraCapitulo.map(pag => {
           const estaAbierta = paginasAbiertas[pag.numero] !== false
           const projId = proyecto?.id || 1
@@ -288,31 +347,70 @@ export default function ChapterFilmstrip({
               {/* Encabezado de Página con Botón [🎨 Maquetar] */}
               <div
                 onClick={() => togglePagina(pag.numero)}
-                className={`flex items-center justify-between p-2 rounded-xl transition-all cursor-pointer border ${
+                className="flex items-center justify-between p-2 rounded-xl transition-all cursor-pointer border"
+                style={
                   esPaginaActiva
-                    ? 'border-purple-600/60 bg-purple-50/70 dark:bg-purple-950/40 text-purple-900 dark:text-purple-200'
-                    : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50 text-slate-800 dark:text-slate-200'
-                }`}
+                    ? {
+                        borderColor: 'var(--mep-accent)',
+                        backgroundColor: 'var(--mep-bg)',
+                        color: 'var(--mep-text)',
+                      }
+                    : {
+                        borderColor: 'var(--mep-border)',
+                        backgroundColor: 'transparent',
+                        color: 'var(--mep-text)',
+                      }
+                }
               >
                 <div className="flex items-center gap-1.5 min-w-0">
                   {estaAbierta ? (
-                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                    <ChevronDown className="w-3.5 h-3.5 opacity-60 flex-shrink-0" />
                   ) : (
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                    <ChevronRight className="w-3.5 h-3.5 opacity-60 flex-shrink-0" />
                   )}
-                  <span className="font-titulo text-xs font-black tracking-wide truncate">
+                  <span
+                    className="font-titulo text-xs font-black tracking-wide truncate"
+                    style={esPaginaActiva ? { color: 'var(--mep-accent)' } : undefined}
+                  >
                     Página {pag.numero}
                   </span>
-                  <span className="text-[10px] font-mono text-slate-400 flex-shrink-0">
+                  <span
+                    className="text-[10px] font-mono flex-shrink-0"
+                    style={{ color: 'var(--mep-text-muted)' }}
+                  >
                     ({generadasEnPag}/{pag.vinetas.length})
                   </span>
                 </div>
 
                 <div className="flex items-center gap-1.5 flex-shrink-0">
+                  {onAgregarVineta && (
+                    <button
+                      type="button"
+                      disabled={creandoVineta}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onAgregarVineta(pag.numero)
+                      }}
+                      className="px-2 py-1 rounded-lg border font-titulo font-bold text-[10px] flex items-center gap-0.5 cursor-pointer active:scale-95 transition-all hover:opacity-90 disabled:opacity-50"
+                      style={{
+                        backgroundColor: 'var(--mep-surface)',
+                        borderColor: 'var(--mep-border)',
+                        color: 'var(--mep-text)',
+                      }}
+                      title={`Añadir nueva viñeta a la Página ${pag.numero}`}
+                    >
+                      <Plus className="w-3 h-3" style={{ color: 'var(--mep-accent)' }} />
+                      <span>Viñeta</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={(e) => handleMaquetarPagina(e, pag.numero)}
-                    className="px-2 py-1 rounded-lg border border-indigo-600/60 bg-indigo-600 hover:bg-indigo-500 text-white font-titulo font-bold text-[10px] flex items-center gap-1 shadow-[1px_1px_0px_0px_rgba(0,0,0,0.85)] cursor-pointer active:scale-95 transition-all"
+                    className="px-2 py-1 rounded-lg font-titulo font-bold text-[10px] flex items-center gap-1 cursor-pointer active:scale-95 transition-all hover:brightness-105"
+                    style={{
+                      backgroundColor: 'var(--mep-accent)',
+                      color: 'var(--mep-accent-text)',
+                    }}
                     title={`Abrir página ${pag.numero} en el Editor de Páginas`}
                   >
                     <Palette className="w-3 h-3" />
@@ -333,18 +431,32 @@ export default function ChapterFilmstrip({
                         key={vNum}
                         onClick={() => onSeleccionarVineta?.(pag.numero, vNum)}
                         className={`group relative rounded-xl overflow-hidden border-2 transition-all cursor-pointer select-none flex flex-col items-center justify-center min-h-[95px] ${
-                          esActiva
-                            ? 'border-purple-500 ring-2 ring-purple-500 shadow-[0_0_12px_rgba(168,85,247,0.7)] scale-[1.03] z-10 bg-purple-950/20'
-                            : 'border-slate-800 hover:border-purple-400/80 bg-slate-950/50 hover:bg-slate-900/60'
+                          esActiva ? 'scale-[1.03] z-10' : 'hover:opacity-95'
                         }`}
+                        style={{
+                          borderColor: esActiva ? 'var(--mep-accent)' : 'var(--mep-border)',
+                          backgroundColor: 'var(--mep-bg)',
+                          boxShadow: esActiva ? '0 0 0 2px var(--mep-accent)' : undefined,
+                        }}
                       >
                         {/* Badge de Viñeta (V1, V2...) */}
                         <div className="absolute top-1 left-1 z-10 flex items-center gap-1">
-                          <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-black border shadow ${
-                            esActiva
-                              ? 'bg-purple-600 text-white border-purple-400'
-                              : 'bg-slate-900/90 text-slate-200 border-slate-700'
-                          }`}>
+                          <span
+                            className="px-1.5 py-0.5 rounded text-[9px] font-mono font-black border shadow"
+                            style={
+                              esActiva
+                                ? {
+                                    backgroundColor: 'var(--mep-accent)',
+                                    color: 'var(--mep-accent-text)',
+                                    borderColor: 'var(--mep-accent)',
+                                  }
+                                : {
+                                    backgroundColor: 'var(--mep-surface)',
+                                    color: 'var(--mep-text)',
+                                    borderColor: 'var(--mep-border)',
+                                  }
+                            }
+                          >
                             V{vNum}
                           </span>
                           {tieneImagen && (
@@ -362,11 +474,19 @@ export default function ChapterFilmstrip({
                         {/* Indicador de Estado (Check verde o pendiente) */}
                         <div className="absolute top-1 right-1 z-10">
                           {tieneImagen ? (
-                            <span className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center text-[9px] shadow-sm">
+                            <span className="w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[9px] shadow-sm">
                               ✓
                             </span>
                           ) : (
-                            <span className="w-4 h-4 rounded-full bg-slate-800 border border-slate-700 text-slate-400 flex items-center justify-center text-[8px]" title="Pendiente de generar">
+                            <span
+                              className="w-4 h-4 rounded-full border flex items-center justify-center text-[8px]"
+                              style={{
+                                backgroundColor: 'var(--mep-surface)',
+                                borderColor: 'var(--mep-border)',
+                                color: 'var(--mep-text-muted)',
+                              }}
+                              title="Pendiente de generar"
+                            >
                               ⏳
                             </span>
                           )}
@@ -374,7 +494,7 @@ export default function ChapterFilmstrip({
 
                         {/* Renderizado de Miniatura */}
                         {tieneImagen ? (
-                          <div className="w-full h-full min-h-[95px] relative overflow-hidden flex items-center justify-center bg-slate-950">
+                          <div className="w-full h-full min-h-[95px] relative overflow-hidden flex items-center justify-center bg-black/80">
                             <img
                               src={obtenerUrlImagen(info.imagenUrl)}
                               alt={`Viñeta ${vNum}`}
@@ -386,15 +506,24 @@ export default function ChapterFilmstrip({
                             />
                             {/* Overlay sutil al pasar el mouse */}
                             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-1">
-                              <span className="text-[8px] font-mono text-purple-300 truncate">
+                              <span className="text-[8px] font-mono text-white/90 truncate">
                                 {info.plano || 'Viñeta'}
                               </span>
                             </div>
                           </div>
                         ) : (
-                          <div className="w-full h-full min-h-[95px] p-2 border border-dashed border-slate-700 rounded-lg flex flex-col items-center justify-center text-center gap-1">
-                            <ImageIcon className="w-5 h-5 text-slate-600 group-hover:text-purple-400 transition-colors" />
-                            <span className="text-[9px] font-mono text-slate-500 group-hover:text-slate-400">
+                          <div
+                            className="w-full h-full min-h-[95px] p-2 border border-dashed rounded-lg flex flex-col items-center justify-center text-center gap-1"
+                            style={{ borderColor: 'var(--mep-border)' }}
+                          >
+                            <ImageIcon
+                              className="w-5 h-5 opacity-55 transition-colors"
+                              style={{ color: 'var(--mep-text-muted)' }}
+                            />
+                            <span
+                              className="text-[9px] font-mono"
+                              style={{ color: 'var(--mep-text-muted)' }}
+                            >
                               Sin sintetizar
                             </span>
                           </div>
@@ -411,7 +540,13 @@ export default function ChapterFilmstrip({
       </div>
 
       {/* ── ACCIÓN RÁPIDA INFERIOR: ACCESO AL EDITOR DE PÁGINAS ── */}
-      <div className="p-3 border-t-2 border-slate-900 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/80">
+      <div
+        className="p-3 border-t"
+        style={{
+          backgroundColor: 'var(--mep-bg)',
+          borderColor: 'var(--mep-border)',
+        }}
+      >
         <button
           type="button"
           onClick={() => {
@@ -419,7 +554,11 @@ export default function ChapterFilmstrip({
               navigate(`/editor/${proyecto.id}?tab=vinetas&cap=${capituloNum}&pag=${paginaActivaNum}`)
             }
           }}
-          className="w-full py-2 px-3 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-titulo font-bold text-xs shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] flex items-center justify-center gap-2 cursor-pointer transition-all active:translate-x-[1px] active:translate-y-[1px]"
+          className="w-full py-2.5 px-3 rounded-xl font-titulo font-bold text-xs shadow-sm flex items-center justify-center gap-2 cursor-pointer transition-all hover:brightness-105 active:translate-y-[1px]"
+          style={{
+            backgroundColor: 'var(--mep-accent)',
+            color: 'var(--mep-accent-text)',
+          }}
         >
           <Palette className="w-3.5 h-3.5" />
           <span>Abrir en Editor de Páginas</span>

@@ -4,7 +4,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
-import { chaptersAPI } from '../../services/api'
+import { chaptersAPI, obtenerUrlImagen } from '../../services/api'
 import Spinner from '../UI/Spinner'
 import useMonetizationStore from '../../store/monetizationStore'
 import PaywallOverlay from '../Monetization/PaywallOverlay'
@@ -14,7 +14,8 @@ export default function ComicReaderModal({
   onCerrar,
   proyecto,
   capituloInicialId = null,
-  paginaInicialNumero = 1
+  paginaInicialNumero = 1,
+  previewsLocales = {},
 }) {
   const { t } = useTranslation()
   const { estaDesbloqueado } = useMonetizationStore()
@@ -271,11 +272,17 @@ export default function ComicReaderModal({
 
   if (!abierto) return null
 
-  // Renderizar una página individual
+  // Renderizar una página individual (prioriza preview compuesto guardado y memoria de sesión)
   const renderizarImagenPagina = (pagina, index, extraClass = '') => {
     if (!pagina) return null
 
-    const imagenUrl = pagina.thumbnail_url || pagina.imagen_url
+    const rawImg =
+      (pagina.id && previewsLocales?.[pagina.id]) ||
+      pagina.thumbnail_url ||
+      pagina.imagen_compuesta_url ||
+      pagina.preview_url ||
+      pagina.imagen_url
+    const imagenUrl = rawImg ? obtenerUrlImagen(rawImg) : null
 
     // Estilos de zoom
     let zoomClass = 'w-auto max-h-[84vh] object-contain'

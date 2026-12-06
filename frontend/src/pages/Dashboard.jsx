@@ -10,7 +10,9 @@ import {
   Search,
   BookOpen,
   FolderPlus,
-  Library
+  Library,
+  LayoutGrid,
+  List
 } from 'lucide-react'
 import useAuthStore from '../store/authStore'
 import { projectsAPI, statsAPI } from '../services/api'
@@ -37,6 +39,13 @@ export default function Dashboard() {
   const [cargando, setCargando]       = useState(true)
   const [filtro, setFiltro]           = useState('todos')
   const [busqueda, setBusqueda]       = useState('')
+  const [vista, setVista]             = useState(() => {
+    try {
+      return localStorage.getItem('mep_dashboard_view') || 'grid'
+    } catch {
+      return 'grid'
+    }
+  })
   const [lectorAbierto, setLectorAbierto] = useState(false)
   const [proyectoLector, setProyectoLector] = useState(null)
   const [backupModalAbierto, setBackupModalAbierto] = useState(false)
@@ -105,6 +114,14 @@ export default function Dashboard() {
     setStatsMap(prev => prev[proyectoId] ? { ...prev, [proyectoId]: { ...prev[proyectoId], portada_url: nuevaPortada } } : prev)
   }
 
+  const ultimoProyecto = proyectos.length > 0
+    ? [...proyectos].sort((a, b) => {
+        const ta = new Date(a.updated_at || a.created_at || 0).getTime()
+        const tb = new Date(b.updated_at || b.created_at || 0).getTime()
+        return tb - ta
+      })[0]
+    : null
+
   const proyectosFiltrados = proyectos
     .filter(p => {
       if (filtro === 'todos') return true
@@ -139,17 +156,7 @@ export default function Dashboard() {
 
         <div className="flex items-center gap-2.5 sm:gap-3.5">
           <OnlineBadge />
-          <button
-            onClick={() => setBackupModalAbierto(true)}
-            className="bg-rdc-card hover:bg-rdc-secondary border border-rdc-border hover:border-rdc-accent text-rdc-text text-xs font-titulo font-semibold px-2.5 py-1.5 rounded-xl transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
-            title={t('backup.title') || 'Backup'}
-          >
-            <MangaIcon name="backup" size={18} className="mr-2 inline-block" />
-            <span className="hidden md:inline">Backup</span>
-          </button>
           <AiEngineToggle />
-          <ThemeToggle />
-          <LanguageSelector />
           <button
             onClick={() => navigate('/nuevo-proyecto')}
             className="bg-rdc-accent hover:bg-rdc-accent-hover text-white
@@ -161,57 +168,67 @@ export default function Dashboard() {
             <span>{t('nav.newProject') || 'Nuevo Proyecto'}</span>
           </button>
           
-          {/* User Avatar Dropdown */}
+          {/* User Avatar Dropdown (incluye Backup, Tema e Idioma) */}
           <div className="h-5 w-px bg-rdc-border mx-0.5 hidden sm:block" />
-          <UserAvatar showName={true} />
+          <UserAvatar showName={true} onOpenBackup={() => setBackupModalAbierto(true)} />
         </div>
       </nav>
 
-      <main className="flex-1 max-w-7xl mx-auto w-full px-6 py-8 relative z-10">
+      <main className="flex-1 w-full max-w-[1680px] mx-auto px-4 lg:px-6 py-4 relative z-10">
 
-        {/* ── Estadísticas globales del usuario con MangaIcon ── */}
-        {resumen && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-            {[
-              { val: resumen.num_proyectos,        label: t('dashboard.projects') || 'Proyectos',   iconName: 'carpeta_proyectos' },
-              { val: resumen.num_personajes_total,  label: t('dashboard.characters') || 'Personajes', iconName: 'personajes' },
-              { val: resumen.num_capitulos_total,   label: t('dashboard.chapters') || 'Capítulos',   iconName: 'contador_capitulos' },
-              { val: resumen.num_imagenes_total,    label: t('dashboard.aiImages') || 'Imágenes IA',  iconName: 'imagenes_ia_generadas' },
-            ].map(({ val, label, iconName }) => (
-              <div key={label}
-                   className="bg-rdc-secondary/90 border border-rdc-border
-                              rounded-2xl p-4 flex items-center gap-4 shadow-sm backdrop-blur-md
-                              transition-colors duration-300 hover:border-rdc-accent group">
-                <div className="p-3 rounded-xl bg-rdc-card group-hover:scale-105 transition-transform flex items-center justify-center">
-                  <MangaIcon name={iconName} size={28} />
-                </div>
-                <div>
-                  <p className="font-manga text-3xl text-rdc-accent leading-none">{val}</p>
-                  <p className="text-rdc-muted text-xs mt-1 font-titulo">{label}</p>
-                </div>
+        {/* ── Franja horizontal fina de KPIs + botón rápido Continuar ── */}
+        {(resumen || ultimoProyecto) && (
+          <div className="bg-rdc-secondary/90 border border-rdc-border rounded-xl py-2 px-4 mb-3 flex flex-wrap items-center justify-between gap-3 shadow-xs backdrop-blur-md transition-colors duration-300">
+            {resumen && (
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-titulo">
+                {[
+                  { val: resumen.num_proyectos,        label: t('dashboard.projects') || 'Proyectos',   iconName: 'carpeta_proyectos' },
+                  { val: resumen.num_personajes_total,  label: t('dashboard.characters') || 'Personajes', iconName: 'personajes' },
+                  { val: resumen.num_capitulos_total,   label: t('dashboard.chapters') || 'Capítulos',   iconName: 'contador_capitulos' },
+                  { val: resumen.num_imagenes_total,    label: t('dashboard.aiImages') || 'Imágenes IA',  iconName: 'imagenes_ia_generadas' },
+                ].map(({ val, label, iconName }, idx) => (
+                  <div key={label} className="flex items-center gap-1.5">
+                    {idx > 0 && <span className="text-rdc-border mr-1 select-none" aria-hidden="true">·</span>}
+                    <MangaIcon name={iconName} size={18} />
+                    <span className="font-manga text-base text-rdc-accent leading-none">{val}</span>
+                    <span className="text-rdc-muted">{label}</span>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
+
+            {ultimoProyecto && (
+              <button
+                type="button"
+                onClick={() => navigate(`/proyecto/${ultimoProyecto.id}`)}
+                className="ml-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rdc-accent/15 hover:bg-rdc-accent text-rdc-accent hover:text-white border border-rdc-accent/35 text-xs font-titulo font-bold transition-colors cursor-pointer max-w-[280px] sm:max-w-[360px]"
+                title={`Continuar: ${ultimoProyecto.nombre}`}
+              >
+                <span className="truncate">Continuar: {ultimoProyecto.nombre}</span>
+                <span aria-hidden="true" className="shrink-0">→</span>
+              </button>
+            )}
           </div>
         )}
 
-        {/* ── Controles: búsqueda y filtros ── */}
-        <div className="flex flex-col sm:flex-row gap-3 mb-6">
+        {/* ── Controles: búsqueda, filtros y toggle vista ── */}
+        <div className="flex flex-col sm:flex-row gap-2.5 mb-3">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-rdc-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-rdc-muted absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={busqueda}
               onChange={e => setBusqueda(e.target.value)}
               placeholder={t('dashboard.searchPlaceholder') || 'Buscar proyectos por título...'}
               className="w-full bg-rdc-secondary/90 border border-rdc-border
-                         rounded-xl pl-10 pr-4 py-2.5 text-rdc-text
-                         placeholder-rdc-muted text-sm backdrop-blur-md
+                         rounded-xl pl-9 pr-3 py-2 text-rdc-text
+                         placeholder-rdc-muted text-xs sm:text-sm backdrop-blur-md
                          focus:outline-none focus:border-rdc-accent
                          transition-colors duration-300"
             />
           </div>
 
-          <div className="flex gap-2 overflow-x-auto pb-1 sm:pb-0 no-scrollbar">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 no-scrollbar">
             {[
               { id: 'todos',     label: t('dashboard.filterAll') || 'Todos', iconName: null },
               { id: 'propio',    label: t('dashboard.filterCustom') || 'Propios', iconName: 'creacion_propia' },
@@ -232,6 +249,42 @@ export default function Dashboard() {
                 <span>{f.label}</span>
               </button>
             ))}
+
+            {/* Alternador de vista Cuadrícula / Lista */}
+            <div className="flex items-center bg-rdc-secondary/90 border border-rdc-border rounded-xl p-0.5 shrink-0 ml-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setVista('grid')
+                  try { localStorage.setItem('mep_dashboard_view', 'grid') } catch {}
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-titulo font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                  vista === 'grid'
+                    ? 'bg-rdc-accent text-white shadow-xs'
+                    : 'text-rdc-muted hover:text-rdc-text'
+                }`}
+                title="Vista Estantería (Cuadrícula)"
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Cuadrícula</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setVista('list')
+                  try { localStorage.setItem('mep_dashboard_view', 'list') } catch {}
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-titulo font-bold flex items-center gap-1 cursor-pointer transition-colors ${
+                  vista === 'list'
+                    ? 'bg-rdc-accent text-white shadow-xs'
+                    : 'text-rdc-muted hover:text-rdc-text'
+                }`}
+                title="Vista Lista compacta"
+              >
+                <List className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Lista</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -276,14 +329,21 @@ export default function Dashboard() {
           </div>
         )}
 
-        {/* ── Grid de proyectos ── */}
+        {/* ── Estantería de Cómics (2 filas cómodas en 1080p o Lista en 2 columnas) ── */}
         {!cargando && proyectosFiltrados.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div
+            className={
+              vista === 'list'
+                ? 'grid grid-cols-1 lg:grid-cols-2 gap-2.5'
+                : 'grid grid-cols-[repeat(auto-fill,minmax(168px,1fr))] gap-3.5 items-start'
+            }
+          >
             {proyectosFiltrados.map((proyecto) => (
               <ProyectoCard
                 key={proyecto.id}
                 proyecto={proyecto}
                 stats={statsMap[proyecto.id]}
+                vista={vista}
                 onAbrir={(id) => navigate(`/proyecto/${id}`)}
                 onEliminar={handleEliminarProyecto}
                 onLeer={handleAbrirLector}

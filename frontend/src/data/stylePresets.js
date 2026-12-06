@@ -282,7 +282,7 @@ export const LEGENDARY_STYLES = [
   },
   {
     id: "barabaros",
-    name: "Espada y Brujería Bárbara",
+    name: "Espada y Brujería Salvaje",
     subtitle: "Furia primitiva, anatomía hercúlea y ruinas",
     school: "americano",
     icon: "/assets/legendary_styles/barabaros.png",

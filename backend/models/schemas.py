@@ -31,7 +31,7 @@ class UsuarioRespuesta(BaseModel):
     email: str
     nombre_artistico: Optional[str] = None
     avatar_url: Optional[str] = None
-    ai_mode: Optional[str] = "cloud_free"
+    ai_mode: Optional[str] = "local"
     activo: bool
     created_at: datetime
 
@@ -63,14 +63,17 @@ class ProyectoCrear(BaseModel):
     nombre: str = Field(min_length=1, max_length=200)
     modo_creacion: str = Field(pattern="^(propio|legendario|aleatorio)$")
     estilo_legendario: Optional[str] = None
-    estilo_visual: Optional[str] = "mortadela_y_salchichon"
+    estilo_visual: Optional[str] = None
     formato_lectura: str = Field(default="manga",
                                   pattern="^(manga|jp_manga|occidental|webtoon)$")
 
 
 class ProyectoActualizarPortada(BaseModel):
-    """Esquema para actualizar la portada del proyecto"""
-    portada_url: str = Field(min_length=1)
+    """Esquema para actualizar la portada del proyecto y sus metadatos de rotulación/canvas"""
+    portada_url: Optional[str] = None
+    portada_base_url: Optional[str] = None
+    rotulacion: Optional[dict] = None
+    cover_canvas_json: Optional[Any] = None
 
 
 class GenerarPortadaRequest(BaseModel):
@@ -83,6 +86,9 @@ class ProyectoActualizar(BaseModel):
     """Datos para actualizar información general y narrativa de un proyecto"""
     nombre: Optional[str] = Field(default=None, min_length=1, max_length=200)
     sinopsis: Optional[str] = None
+    resumen: Optional[str] = None
+    escenas_json: Optional[Any] = None
+    estado: Optional[str] = None
     premisa: Optional[str] = None
     genero: Optional[str] = None
     tono: Optional[str] = None
@@ -90,6 +96,7 @@ class ProyectoActualizar(BaseModel):
     formato_lectura: Optional[str] = Field(default=None, pattern="^(manga|jp_manga|occidental|webtoon)$")
     portada_url: Optional[str] = None
     estilo_visual: Optional[str] = None
+    guion_json: Optional[Any] = None
 
 
 class ProyectoRespuesta(BaseModel):
@@ -100,9 +107,13 @@ class ProyectoRespuesta(BaseModel):
     modo_creacion: Optional[str] = None
     estilo_legendario: Optional[str] = None
     estilo_visual: Optional[str] = None
+    guion_json: Optional[Any] = None
     style_locked: bool
     formato_lectura: str
     sinopsis: Optional[str] = None
+    resumen: Optional[str] = None
+    escenas_json: Optional[Any] = None
+    estado: Optional[str] = None
     premisa: Optional[str] = None
     genero: Optional[str] = None
     tono: Optional[str] = None
@@ -196,14 +207,17 @@ class PersonajeRespuestaCompleta(BaseModel):
 
 class CapituloCrear(BaseModel):
     """Datos para crear un nuevo capítulo"""
-    numero: int = Field(ge=1)
+    numero: Optional[int] = Field(default=None)
     titulo: Optional[str] = None
     sinopsis: Optional[str] = None
+    resumen: Optional[str] = None
+    escenas_json: Optional[Any] = None
+    estado: Optional[str] = None
 
 
 class PaginaCrear(BaseModel):
     """Datos para crear una nueva página"""
-    numero: int = Field(ge=1)
+    numero: Optional[int] = Field(default=None)
     layout_template: Optional[str] = None
 
 
@@ -293,6 +307,7 @@ class FirmaVisualRespuesta(BaseModel):
     modo_creacion: Optional[str] = None
     estilo_legendario: Optional[str] = None
     estilo_visual: Optional[str] = None
+    guion_json: Optional[Any] = None
     style_locked: bool = False
     style_prompt: Optional[str] = None
     system_prompt_maestro: Optional[str] = None
@@ -333,9 +348,12 @@ class PerfilEstiloRespuesta(BaseModel):
 
 class CapituloCrearRequest(BaseModel):
     """Datos para crear un nuevo capítulo"""
-    numero: int = Field(ge=1)
+    numero: Optional[int] = Field(default=None)
     titulo: Optional[str] = Field(default=None, max_length=200)
     sinopsis: Optional[str] = None
+    resumen: Optional[str] = None
+    escenas_json: Optional[Any] = None
+    estado: Optional[str] = None
     guion_json: Optional[Any] = None
 
 
@@ -343,6 +361,9 @@ class CapituloActualizarRequest(BaseModel):
     """Datos para actualizar el título o guion/sinopsis de un capítulo"""
     titulo: Optional[str] = Field(default=None, max_length=200)
     sinopsis: Optional[str] = None
+    resumen: Optional[str] = None
+    escenas_json: Optional[Any] = None
+    estado: Optional[str] = None
     guion_json: Optional[Any] = None
 
 
@@ -353,6 +374,9 @@ class CapituloRespuesta(BaseModel):
     numero: int
     titulo: Optional[str] = None
     sinopsis: Optional[str] = None
+    resumen: Optional[str] = None
+    escenas_json: Optional[Any] = None
+    estado: Optional[str] = None
     guion_json: Optional[Any] = None
     is_published: bool = False
     is_premium: bool = False
@@ -374,7 +398,7 @@ class CapituloPublishStatusRequest(BaseModel):
 
 class PaginaCrearRequest(BaseModel):
     """Datos para crear una nueva página"""
-    numero: int = Field(ge=1)
+    numero: Optional[int] = Field(default=None)
     layout_template: Optional[str] = Field(default="blank")
 
 
@@ -393,8 +417,8 @@ class PaginaRespuesta(BaseModel):
 
 
 class PaginaGuardarRequest(BaseModel):
-    """Datos para guardar el estado del canvas"""
-    canvas_json: str
+    """Datos para guardar el estado del canvas y su preview renderizado"""
+    canvas_json: Any
     thumbnail_url: Optional[str] = None
 
 
@@ -405,6 +429,9 @@ class CapituloConPaginasRespuesta(BaseModel):
     numero: int
     titulo: Optional[str] = None
     sinopsis: Optional[str] = None
+    resumen: Optional[str] = None
+    escenas_json: Optional[Any] = None
+    estado: Optional[str] = None
     guion_json: Optional[Any] = None
     is_published: bool = False
     is_premium: bool = False
@@ -427,11 +454,15 @@ class GenerarImagenVinetaRequest(BaseModel):
     vineta_num: int = Field(default=1, ge=1)
     prompt: str = Field(..., min_length=1, description="Descripción visual de la escena")
     plano: Optional[str] = Field(default="Plano medio", description="Plano de cámara / encuadre")
+    angulo: Optional[str] = Field(default=None, description="Ángulo de cámara / punto de vista")
     dialogo: Optional[str] = Field(default=None, description="Diálogo o texto de referencia")
     personajes_ids: List[int] = Field(default=[], description="IDs de personajes presentes en escena")
     aspect_ratio: str = Field(default="1:1", description="16:9, 4:3, 3:4, 9:16, 1:1")
     seed: Optional[int] = Field(default=None, description="Semilla aleatoria para generación estocástica de imagen")
     referencia_extra_url: Optional[str] = Field(default=None, description="URL o data URI de referencia visual adicional")
+    pose_id: Optional[str] = Field(default=None, description="ID o archivo de la pose para ControlNet")
+    controlnet_mode: Optional[str] = Field(default="openpose", pattern="^(openpose|depth)$", description="Modo ControlNet")
+    lora_strength_override: Optional[float] = Field(default=None, ge=0.0, le=1.5, description="Override de fuerza de estilo LoRA (nodo 17)")
 
 
 class GuardarVinetaRequest(BaseModel):
@@ -468,4 +499,10 @@ class GenerarIdeaPersonajeRequest(BaseModel):
     """Payload para generar una idea rápida de personaje contextualizada"""
     rol_sugerido: Optional[str] = None
     tono: Optional[str] = None
-    genero: Optional[str] = None
+    genero: Optional[str] = None
+
+class FlashIdeaRequest(BaseModel):
+    """Payload para generar una premisa/idea rápida con IA para el cómic."""
+    genre: Optional[str] = "shonen"
+    tone: Optional[str] = "épico"
+    language: Optional[str] = "es"

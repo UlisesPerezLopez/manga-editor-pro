@@ -136,13 +136,12 @@ export default function StyleWizard({ proyecto, onEstiloBloqueado }) {
       {/* ── PASO: Subir imágenes ── */}
       {paso === PASOS.SUBIR && (
         <div className="space-y-5">
-          <div className="bg-purple-500 bg-opacity-10 border border-purple-500
-                          border-opacity-30 rounded-xl p-4">
-            <h3 className="font-titulo text-lg text-purple-300 font-semibold mb-1 flex items-center gap-2">
+          <div className="bg-[var(--mep-ai-bg)] border border-[var(--mep-ai-border)] rounded-xl p-4">
+            <h3 className="font-titulo text-lg text-[var(--mep-ai-text)] font-semibold mb-1 flex items-center gap-2">
               <MangaIcon name="firma_visual" size={20} />
               <span>{t('styleWizard.title')}</span>
             </h3>
-            <p className="text-rdc-muted text-sm">
+            <p className="text-[var(--mep-text-muted)] text-sm">
               {t('styleWizard.desc')}
             </p>
           </div>
@@ -153,8 +152,7 @@ export default function StyleWizard({ proyecto, onEstiloBloqueado }) {
           />
 
           {error && (
-            <div className="bg-rdc-error bg-opacity-20 border border-rdc-error
-                            text-rdc-error rounded-lg p-3 text-sm">
+            <div className="bg-red-500/10 border border-red-500/50 text-red-500 rounded-lg p-3 text-sm">
               ❌ {error}
             </div>
           )}
@@ -162,11 +160,11 @@ export default function StyleWizard({ proyecto, onEstiloBloqueado }) {
           <button
             onClick={handleSubirYAnalizar}
             disabled={imagenesSeleccionadas.length < 3 || subiendoImagenes}
-            className="w-full bg-purple-600 hover:bg-purple-500 text-white
+            className="w-full bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)]
                        font-titulo font-semibold py-4 rounded-xl
-                       transition-colors duration-200
+                       transition-opacity duration-200
                        disabled:opacity-50 disabled:cursor-not-allowed
-                       flex items-center justify-center gap-3 text-lg shadow-lg"
+                       flex items-center justify-center gap-3 text-lg shadow-lg cursor-pointer"
           >
             {subiendoImagenes ? (
               <>

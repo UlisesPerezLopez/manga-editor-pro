@@ -9,9 +9,11 @@ import {
   sincronizarBorradoresConServidor
 } from '../../services/indexedDbService'
 import { chaptersAPI } from '../../services/api'
+import { useTheme } from '../../context/ThemeContext'
 
 export default function OnlineBadge() {
   const { t } = useTranslation()
+  const { isDark } = useTheme()
   const [estaOnline, setEstaOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   )
@@ -77,7 +79,11 @@ export default function OnlineBadge() {
           <button
             onClick={ejecutarSincronizacion}
             disabled={sincronizando}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-amber-950 font-bold bg-amber-100/90 border border-amber-400/80 shadow-xs hover:bg-amber-200/90 dark:text-amber-300 dark:bg-amber-950/40 dark:border-amber-500/40 dark:hover:bg-amber-900/50 transition-all cursor-pointer"
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl font-bold border shadow-xs transition-all cursor-pointer ${
+              isDark
+                ? 'text-amber-300 bg-amber-950/50 border-amber-500/40 hover:bg-amber-900/50'
+                : 'text-amber-950 bg-amber-100/90 border-amber-400/80 hover:bg-amber-200/90'
+            }`}
             title={`${borradoresPendientes} borradores locales guardados. Haz clic para sincronizar.`}
           >
             <RefreshCw className={`w-3 h-3 ${sincronizando ? 'animate-spin' : ''}`} />
@@ -87,10 +93,14 @@ export default function OnlineBadge() {
           </button>
         ) : (
           <div
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-emerald-300"
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border ${
+              isDark
+                ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/60'
+                : 'bg-[#E3EFEA] border-[#BBD6CA] text-[#1D5241]'
+            }`}
             title="Conexión en línea y datos sincronizados"
           >
-            <Wifi className="w-3 h-3 text-emerald-400" />
+            <Wifi className={`w-3 h-3 ${isDark ? 'text-emerald-400' : 'text-[#1D5241]'}`} />
             <span className="font-semibold hidden md:inline text-[11px]">
               {t('offline.online') || 'Online'}
             </span>

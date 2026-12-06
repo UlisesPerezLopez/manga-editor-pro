@@ -3,9 +3,10 @@
 // Permite seleccionar Capítulo > Página > Viñeta, asociar avatares de personajes como anclajes anti-alucinación,
 // y generar/persistir las ilustraciones de viñetas con FLUX.1 Dev y Firma Visual activa.
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useTheme } from '../context/ThemeContext'
 import {
   Sparkles,
   Layers,
@@ -25,11 +26,16 @@ import {
   FileText,
   Sliders,
   ChevronRight,
-  ZoomIn
+  ChevronDown,
+  ChevronUp,
+  Move,
+  ZoomIn,
+  Plus
 } from 'lucide-react'
 import { chaptersAPI, vinetasAPI, charactersAPI, obtenerUrlImagen } from '../services/api'
 import useCharacterStore from '../store/characterStore'
 import useProjectStore from '../store/projectStore'
+import useAiStore from '../store/aiStore'
 import { getDefaultAvatar } from '../assets/avatars'
 import Spinner from './UI/Spinner'
 import MangaIcon from './common/MangaIcon'
@@ -43,8 +49,12 @@ const parsearNumeroSeguro = (valor, porDefecto = 1) => {
   return match ? parseInt(match[0], 10) : porDefecto
 }
 
-// Extractor Robusto y Polimórfico de Datos de Viñeta
-const extraerDatosVineta = (capIdOrNum, pNum, vNum, listaCapitulos, storeGuiones) => {
+// Caché ligera en memoria de sesión para el catálogo estático de poses (/projects/poses)
+let _posesCatalogCache = null
+let _posesCatalogPromise = null
+
+// Extractor Robusto y Polimórfico de Datos de Viñeta (aislado por proyectoId)
+const extraerDatosVineta = (capIdOrNum, pNum, vNum, listaCapitulos, storeGuiones, proyectoId = null) => {
   if (!listaCapitulos || listaCapitulos.length === 0) return null
 
   // 1. Localizar el capítulo por id numérico, por campo numero o por índice
@@ -56,8 +66,12 @@ const extraerDatosVineta = (capIdOrNum, pNum, vNum, listaCapitulos, storeGuiones
 
   if (!cap) return null
 
-  // 2. Extraer el guion (desde el store de Zustand o desde cap.guion_json)
-  let guion = storeGuiones?.[cap.id] || storeGuiones?.[cap.numero]
+  // 2. Extraer el guion (solo desde el store si pertenece a este proyectoId; si no, cap.guion_json)
+  const candStore = storeGuiones?.[cap.id] || storeGuiones?.[cap.numero]
+  let guion =
+    candStore && (!proyectoId || candStore._proyectoId === undefined || Number(candStore._proyectoId) === Number(proyectoId))
+      ? candStore
+      : null
   if (!guion && cap.guion_json) {
     try {
       guion = typeof cap.guion_json === 'string' ? JSON.parse(cap.guion_json) : cap.guion_json
@@ -98,26 +112,54 @@ const extraerDatosVineta = (capIdOrNum, pNum, vNum, listaCapitulos, storeGuiones
   }
 }
 
-const PLANOS_CAMARA = [
-  { id: 'Plano general',    label: 'Plano General (Wide Shot)',         desc: 'Entorno amplio, paisaje o establecimiento' },
-  { id: 'Plano entero',     label: 'Plano Entero (Full Body)',          desc: 'Cuerpo completo de los personajes' },
-  { id: 'Plano medio',      label: 'Plano Medio (Medium Shot)',         desc: 'De cintura para arriba, ideal para diálogo y acción' },
-  { id: 'Primer plano',     label: 'Primer Plano (Close-Up)',           desc: 'Rostro y expresión emocional intensa' },
-  { id: 'Plano detalle',    label: 'Plano Detalle (Extreme Close-Up)',   desc: 'Ojos, manos, arma o artefacto clave' },
-  { id: 'Vista cenital',    label: 'Vista Cenital (Bird\'s Eye View)',   desc: 'Vista aérea desde arriba hacia abajo' },
-  { id: 'Contrapicado',     label: 'Contrapicado (Low Angle)',          desc: 'Desde abajo hacia arriba, postura dominante/heroica' },
-  { id: 'Plano holandés',   label: 'Plano Holandés (Dutch Angle)',       desc: 'Ángulo inclinado dinámico de tensión/desequilibrio' },
+const ENCUADRES_CAMARA = [
+  { id: 'Gran Plano General (GPG)',       label: 'Gran Plano General (GPG)',       desc: 'Paisaje inmenso y escala épica' },
+  { id: 'Plano General (PG)',             label: 'Plano General (PG)',             desc: 'Entorno amplio y ubicación de personajes' },
+  { id: 'Plano Entero (PE)',              label: 'Plano Entero (PE)',              desc: 'Cuerpo completo de pies a cabeza' },
+  { id: 'Plano Americano (3/4)',          label: 'Plano Americano (3/4)',          desc: 'De rodillas hacia arriba (acción / duelo)' },
+  { id: 'Plano Medio (PM)',               label: 'Plano Medio (PM)',               desc: 'De cintura para arriba, ideal para diálogo' },
+  { id: 'Plano Medio Corto (PMC)',        label: 'Plano Medio Corto (PMC)',        desc: 'De pecho hacia arriba, foco dramático' },
+  { id: 'Primer Plano (PP)',              label: 'Primer Plano (PP)',              desc: 'Rostro y expresión emocional intensa' },
+  { id: 'Primerísimo Primer Plano (PPP)', label: 'Primerísimo Primer Plano (PPP)', desc: 'Mirada o rasgo facial muy cerrado' },
+  { id: 'Plano Detalle (PD)',             label: 'Plano Detalle (PD)',             desc: 'Ojos, manos, arma o artefacto clave' },
 ]
 
+const ANGULOS_CAMARA = [
+  { id: 'Normal (Nivel de ojos)',    label: 'Normal (Nivel de ojos)' },
+  { id: 'Picado',                    label: 'Picado' },
+  { id: 'Contrapicado',              label: 'Contrapicado' },
+  { id: 'Cenital (Desde arriba)',    label: 'Cenital (Desde arriba)' },
+  { id: 'Nadir (Desde abajo)',       label: 'Nadir (Desde abajo)' },
+  { id: 'Plano Holandés (Inclinado)', label: 'Plano Holandés (Inclinado)' },
+  { id: 'Objetivo',                  label: 'Objetivo' },
+  { id: 'Subjetivo (POV)',           label: 'Subjetivo (POV)' },
+]
+
+const normalizarEncuadre = (valor) => {
+  const v = (valor || '').trim()
+  if (!v) return 'Plano Medio (PM)'
+  if (ENCUADRES_CAMARA.some((e) => e.id === v)) return v
+  const low = v.toLowerCase()
+  if (low.includes('gran plano general') || low.includes('gpg')) return 'Gran Plano General (GPG)'
+  if (low.includes('general') || low.includes('wide') || low.includes('(pg)')) return 'Plano General (PG)'
+  if (low.includes('americano') || low.includes('3/4')) return 'Plano Americano (3/4)'
+  if (low.includes('entero') || low.includes('full')) return 'Plano Entero (PE)'
+  if (low.includes('medio corto') || low.includes('pmc')) return 'Plano Medio Corto (PMC)'
+  if (low.includes('primerísimo') || low.includes('primerisimo') || low.includes('ppp')) return 'Primerísimo Primer Plano (PPP)'
+  if (low.includes('primer plano') || low.includes('close-up') || low.includes('closeup')) return 'Primer Plano (PP)'
+  if (low.includes('detalle') || low.includes('detail')) return 'Plano Detalle (PD)'
+  return 'Plano Medio (PM)'
+}
+
 const ASPECT_RATIOS = [
-  { id: '16:9', label: '16:9 Panorámica',      aspectClass: 'aspect-video',  resolucion: '1024x576' },
-  { id: '4:3',  label: '4:3 Estándar Horiz.',  aspectClass: 'aspect-[4/3]',  resolucion: '1024x768' },
-  { id: '3:4',  label: '3:4 Vertical Cómic',   aspectClass: 'aspect-[3/4]',  resolucion: '768x1024' },
-  { id: '9:16', label: '9:16 Altura / Splash', aspectClass: 'aspect-[9/16]', resolucion: '576x1024' },
+  { id: '16:9', label: '16:9 Panorámica',      aspectClass: 'aspect-video',  resolucion: '1216x832' },
+  { id: '4:3',  label: '4:3 Estándar Horiz.',  aspectClass: 'aspect-[4/3]',  resolucion: '1152x896' },
+  { id: '3:4',  label: '3:4 Vertical Cómic',   aspectClass: 'aspect-[3/4]',  resolucion: '832x1216' },
+  { id: '9:16', label: '9:16 Altura / Splash', aspectClass: 'aspect-[9/16]', resolucion: '768x1344' },
   { id: '1:1',  label: '1:1 Cuadrada',         aspectClass: 'aspect-square', resolucion: '1024x1024' },
 ]
 
-const LienzoVacio = () => (
+const LienzoVacio = ({ esLocal = true }) => (
   <div className="flex flex-col items-center justify-center text-center p-8 space-y-3 min-h-[420px]">
     <div className="w-16 h-16 rounded-2xl border-2 border-slate-700 bg-slate-800 flex items-center justify-center text-slate-400 shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)]">
       <ImageIcon className="w-8 h-8 opacity-60" />
@@ -127,7 +169,7 @@ const LienzoVacio = () => (
         Lienzo de Viñeta Vacío
       </h4>
       <p className="text-xs text-slate-400 max-w-sm">
-        Escribe la descripción de la escena en el panel izquierdo y pulsa 'Generar Ilustración con FLUX.1'.
+        Escribe la descripción de la escena en el panel izquierdo y pulsa «Generar Ilustración de Viñeta ({esLocal ? 'ComfyUI Local' : 'IA Cloud'})».
       </p>
     </div>
   </div>
@@ -136,10 +178,23 @@ const LienzoVacio = () => (
 export default function PanelArtStudio({ proyecto, onActualizar }) {
   const navigate = useNavigate()
   const { t } = useTranslation()
+  const { isDark } = useTheme()
   const { personajes, cargarPersonajes } = useCharacterStore()
-  const { vinetasEstudio, setVinetaEstudio, removerImagenVineta, capitulosGuiones } = useProjectStore()
+  const {
+    vinetasEstudio,
+    setVinetaEstudio,
+    removerImagenVineta,
+    capitulosGuiones,
+    setGuionCapitulo,
+    cargarVinetasCatalogo,
+    telemetriaVineta,
+    setTelemetriaVineta
+  } = useProjectStore()
+  const { aiMode, providerMode, estadoIA, verificarEstadoIA } = useAiStore()
+  const esLocal = providerMode === 'local' || aiMode === 'local'
+  const [mostrarGuiaPrompts, setMostrarGuiaPrompts] = useState(false)
 
-  const projectId = proyecto?.id
+  const projectId = proyecto?.id ? Number(proyecto.id) : null
   const modo = proyecto?.modo_creacion || 'propio'
 
   // Estados de navegación encadenada: Capítulo > Página > Viñeta
@@ -148,41 +203,140 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
   const [capituloSeleccionadoNum, setCapituloSeleccionadoNum] = useState(1)
   const [paginaSeleccionadaNum, setPaginaSeleccionadaNum] = useState(1)
   const [vinetaSeleccionadaNum, setVinetaSeleccionadaNum] = useState(1)
+  const activeProjectRef = useRef(projectId)
+  activeProjectRef.current = projectId
 
   // Extracción Numérica Segura (Anti-NaN)
   const capNum = parsearNumeroSeguro(capituloSeleccionadoNum, 1)
   const pagNum = parsearNumeroSeguro(paginaSeleccionadaNum, 1)
   const vinNum = parsearNumeroSeguro(vinetaSeleccionadaNum, 1)
 
-  // Clave canónica e indexada en el store global de Zustand
-  const claveActual = `${proyecto?.id || 1}_${capNum}_${pagNum}_${vinNum}`
-  const vinetaActiva = vinetasEstudio[claveActual] || {}
+  // Clave canónica e indexada en el store global de Zustand (nunca fallback a proyecto 1)
+  const claveActual = projectId ? `${projectId}_${capNum}_${pagNum}_${vinNum}` : ''
+  const vinetaActiva = (claveActual && vinetasEstudio[claveActual]) || {}
 
   // Datos reactivos derivados de la viñeta activa en Zustand (persistentes a través de re-renders)
   const descripcionVisual = vinetaActiva.descripcion ?? ''
-  const planoSeleccionado = vinetaActiva.plano ?? 'Plano medio'
+  const planoSeleccionado = normalizarEncuadre(vinetaActiva.plano ?? 'Plano Medio (PM)')
+  const anguloSeleccionado = vinetaActiva.angulo ?? 'Normal (Nivel de ojos)'
+  const fuerzaLora = typeof vinetaActiva.lora_strength_override === 'number'
+    ? vinetaActiva.lora_strength_override
+    : 0.55
   const dialogoTexto = vinetaActiva.dialogo ?? ''
   const personajesSeleccionados = vinetaActiva.personajes_ids || []
   const aspectRatioSeleccionado = vinetaActiva.aspect_ratio || '1:1'
   const imagenGenerada = vinetaActiva.imagen_url || null
   const promptUsado = vinetaActiva.prompt_usado || ''
   const renderKey = vinetaActiva.timestamp || 1
+  const poseSeleccionadaId = vinetaActiva.pose_id ?? null
+  const controlnetModo = vinetaActiva.controlnet_mode ?? 'openpose'
 
   // Estados locales transitorios
   const [generando, setGenerando] = useState(false)
   const [guardando, setGuardando] = useState(false)
+  const [creandoPagina, setCreandoPagina] = useState(false)
+  const [creandoVineta, setCreandoVineta] = useState(false)
   const [notificacionExito, setNotificacionExito] = useState(null)
   const [errorMensaje, setErrorMensaje] = useState(null)
   const [lightboxAbierto, setLightboxAbierto] = useState(false)
   const [motorOnline, setMotorOnline] = useState(null)
   const [verificandoMotor, setVerificandoMotor] = useState(false)
 
-  // Comprobar estado de conectividad con FreeLLMAPI en puerto 31415
-  const verificarEstadoMotor = async () => {
+  // Estados del selector visual de poses ControlNet
+  const [catalogoPoses, setCatalogoPoses] = useState({ vertical: [], horizontal: [] })
+  const [cargandoPoses, setCargandoPoses] = useState(false)
+  const [tabPoses, setTabPoses] = useState('vertical')
+  const [bloquePosesAbierto, setBloquePosesAbierto] = useState(true)
+
+  // Cargar catálogo de poses oficiales desde GET /projects/poses (con caché de sesión)
+  useEffect(() => {
+    let cancelado = false
+    if (_posesCatalogCache) {
+      setCatalogoPoses(_posesCatalogCache)
+      return () => { cancelado = true }
+    }
+    const cargarPoses = async () => {
+      setCargandoPoses(true)
+      try {
+        if (!_posesCatalogPromise) {
+          _posesCatalogPromise = vinetasAPI.obtenerPoses()
+            .then((res) => {
+              const parsed = {
+                vertical: res?.data?.vertical || [],
+                horizontal: res?.data?.horizontal || []
+              }
+              _posesCatalogCache = parsed
+              return parsed
+            })
+            .finally(() => {
+              _posesCatalogPromise = null
+            })
+        }
+        const data = await _posesCatalogPromise
+        if (!cancelado && data) {
+          setCatalogoPoses(data)
+        }
+      } catch (err) {
+        console.warn('[PanelArtStudio] Error cargando catálogo de poses:', err)
+      } finally {
+        if (!cancelado) setCargandoPoses(false)
+      }
+    }
+    cargarPoses()
+    return () => { cancelado = true }
+  }, [])
+
+  const handleSeleccionarPose = (pose, orientacion) => {
+    if (!pose || poseSeleccionadaId === pose.id) {
+      setVinetaEstudio(claveActual, { pose_id: null })
+      return
+    }
+
+    let nuevoRatio = aspectRatioSeleccionado
+    if (orientacion === 'vertical') {
+      nuevoRatio = '3:4'
+    } else if (orientacion === 'horizontal') {
+      if (aspectRatioSeleccionado !== '16:9' && aspectRatioSeleccionado !== '4:3') {
+        nuevoRatio = '4:3'
+      }
+    }
+
+    setVinetaEstudio(claveActual, {
+      pose_id: pose.id,
+      aspect_ratio: nuevoRatio
+    })
+  }
+
+  const handleControlnetModoChange = (modo) => {
+    setVinetaEstudio(claveActual, { controlnet_mode: modo })
+  }
+
+  const poseSeleccionadaObj = useMemo(() => {
+    if (!poseSeleccionadaId) return null
+    return (
+      catalogoPoses.vertical.find(p => p.id === poseSeleccionadaId) ||
+      catalogoPoses.horizontal.find(p => p.id === poseSeleccionadaId) ||
+      null
+    )
+  }, [poseSeleccionadaId, catalogoPoses])
+
+  const posesDisponibles = tabPoses === 'vertical' ? catalogoPoses.vertical : catalogoPoses.horizontal
+
+  // Comprobar estado de conectividad del motor activo:
+  // - En modo Local (Ollama + ComfyUI), NUNCA llamar a /api/ai/health/freellmapi; usar aiStore (/generate/estado-ia cacheado).
+  // - En modo Cloud, consultar /api/ai/health/freellmapi.
+  const verificarEstadoMotor = async (forzar = false) => {
     setVerificandoMotor(true)
     try {
-      const res = await vinetasAPI.checkFreeLLMAPI()
-      setMotorOnline(Boolean(res?.data?.online))
+      if (esLocal) {
+        await verificarEstadoIA(forzar)
+        const latest = useAiStore.getState().estadoIA
+        const comfyOk = latest?.subsistemas?.comfyui_local?.estado === 'OPERATIVO'
+        setMotorOnline(Boolean(comfyOk))
+      } else {
+        const res = await vinetasAPI.checkFreeLLMAPI()
+        setMotorOnline(Boolean(res?.data?.online))
+      }
     } catch (e) {
       setMotorOnline(false)
     } finally {
@@ -191,32 +345,182 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
   }
 
   useEffect(() => {
-    verificarEstadoMotor()
-  }, [])
+    if (esLocal) {
+      if (estadoIA?.subsistemas?.comfyui_local) {
+        setMotorOnline(estadoIA.subsistemas.comfyui_local.estado === 'OPERATIVO')
+      } else {
+        verificarEstadoMotor(false)
+      }
+    } else {
+      verificarEstadoMotor(false)
+    }
+  }, [esLocal, estadoIA?.subsistemas?.comfyui_local?.estado])
 
-  // Cargar personajes y capítulos del proyecto al iniciar
+  // Aislamiento estricto por proyecto: reset inmediato + carga protegida con cancelación
   useEffect(() => {
-    if (projectId) {
-      cargarPersonajes(projectId)
-      cargarCapitulosProyecto(false)
+    let cancelled = false
+
+    // Reset inmediato antes del nuevo fetch para evitar cualquier fuga visual del proyecto anterior
+    setCapitulos([])
+    setCapituloSeleccionadoNum(1)
+    setPaginaSeleccionadaNum(1)
+    setVinetaSeleccionadaNum(1)
+    setErrorMensaje(null)
+    setNotificacionExito(null)
+    setCargandoCapitulos(Boolean(projectId))
+
+    if (!projectId) {
+      return () => { cancelled = true }
+    }
+
+    const cargarTodoProyecto = async () => {
+      try {
+        const [capsRes] = await Promise.all([
+          chaptersAPI.listar(projectId),
+          cargarPersonajes(projectId),
+          cargarVinetasCatalogo(projectId),
+        ])
+        if (cancelled || activeProjectRef.current !== projectId) return
+        const list = capsRes?.data || []
+        setCapitulos(list)
+        if (list.length > 0) {
+          setCapituloSeleccionadoNum(list[0].numero || 1)
+        }
+      } catch (e) {
+        if (!cancelled) {
+          console.warn('Error al cargar capítulos en PanelArtStudio:', e)
+        }
+      } finally {
+        if (!cancelled && activeProjectRef.current === projectId) {
+          setCargandoCapitulos(false)
+        }
+      }
+    }
+
+    cargarTodoProyecto()
+    return () => {
+      cancelled = true
     }
   }, [projectId])
 
   const cargarCapitulosProyecto = async (mantenerSeleccion = true) => {
-    if (!projectId) return
+    if (!projectId) return []
+    const targetProjectId = projectId
     setCargandoCapitulos(true)
     try {
-      const res = await chaptersAPI.listar(projectId)
+      const res = await chaptersAPI.listar(targetProjectId)
+      if (activeProjectRef.current !== targetProjectId) return []
       const list = res?.data || []
       setCapitulos(list)
       if (list.length > 0 && !mantenerSeleccion) {
         const primerCap = list[0]
         setCapituloSeleccionadoNum(primerCap.numero)
       }
+      return list
     } catch (e) {
       console.warn('Error al cargar capítulos en PanelArtStudio:', e)
+      return []
     } finally {
-      setCargandoCapitulos(false)
+      if (activeProjectRef.current === targetProjectId) {
+        setCargandoCapitulos(false)
+      }
+    }
+  }
+
+  // Garantiza que exista el capítulo activo en BD antes de crear páginas o viñetas manuales
+  const asegurarCapituloActivoBD = async () => {
+    let lista = capitulos
+    let cap = lista.find(c => parsearNumeroSeguro(c.numero) === capNum)
+    if (!cap) {
+      await chaptersAPI.crearCapitulo(projectId, {
+        numero: capNum,
+        titulo: `Capítulo ${capNum}`
+      })
+      lista = await cargarCapitulosProyecto(true)
+      cap = lista.find(c => parsearNumeroSeguro(c.numero) === capNum) || lista[0]
+    }
+    return cap
+  }
+
+  // Añadir nueva página manualmente al capítulo activo
+  const handleAgregarPagina = async () => {
+    if (!projectId || creandoPagina) return
+    setCreandoPagina(true)
+    setErrorMensaje(null)
+    try {
+      const cap = await asegurarCapituloActivoBD()
+      if (!cap?.id) throw new Error('No se pudo inicializar el capítulo activo.')
+
+      // Si el capítulo no tenía ninguna página persistida aún (se veía Página 1 virtual), persistir Pág. 1 primero
+      const paginasBD = Array.isArray(cap.paginas) ? cap.paginas : []
+      if (paginasBD.length === 0) {
+        await vinetasAPI.crearPaginaManual(projectId, cap.id)
+      }
+
+      const res = await vinetasAPI.crearPaginaManual(projectId, cap.id)
+      const nuevaPagNum = Number(res?.data?.numero || res?.data?.orden || (paginasDisponibles[paginasDisponibles.length - 1] || 1) + 1)
+
+      const listaActualizada = await cargarCapitulosProyecto(true)
+      const capRefrescado = listaActualizada.find(c => Number(c.id) === Number(cap.id))
+      if (capRefrescado?.guion_json) {
+        setGuionCapitulo(capRefrescado.numero, capRefrescado.guion_json)
+      }
+
+      setPaginaSeleccionadaNum(nuevaPagNum)
+      setVinetaSeleccionadaNum(1)
+      setNotificacionExito(`✅ Página ${nuevaPagNum} creada con Viñeta 1 lista para escribir.`)
+      setTimeout(() => setNotificacionExito(null), 3500)
+    } catch (err) {
+      console.error('[PanelArtStudio] Error añadiendo página:', err)
+      setErrorMensaje(err.response?.data?.detail || err.message || 'No se pudo crear la nueva página.')
+    } finally {
+      setCreandoPagina(false)
+    }
+  }
+
+  // Añadir nueva viñeta manualmente a la página indicada (o a la página activa)
+  const handleAgregarVineta = async (targetPagNum = pagNum) => {
+    if (!projectId || creandoVineta) return
+    setCreandoVineta(true)
+    setErrorMensaje(null)
+    try {
+      let cap = await asegurarCapituloActivoBD()
+      if (!cap?.id) throw new Error('No se pudo inicializar el capítulo activo.')
+
+      let paginaObj = (cap.paginas || []).find(p => Number(p.numero) === Number(targetPagNum))
+      if (!paginaObj) {
+        if (Number(targetPagNum) === 1 && (!cap.paginas || cap.paginas.length === 0)) {
+          const resPag = await vinetasAPI.crearPaginaManual(projectId, cap.id)
+          paginaObj = resPag?.data
+        } else {
+          const resPag = await chaptersAPI.crearPagina(projectId, cap.id, {
+            numero: Number(targetPagNum),
+            layout_template: 'standard'
+          })
+          paginaObj = resPag?.data
+        }
+      }
+
+      if (!paginaObj?.id) throw new Error(`No se pudo localizar la Página ${targetPagNum}.`)
+
+      const res = await vinetasAPI.crearVinetaManual(projectId, paginaObj.id)
+      const nuevaVinNum = Number(res?.data?.orden || res?.data?.numero_vineta || (vinetasDisponibles[vinetasDisponibles.length - 1] || 1) + 1)
+
+      const listaActualizada = await cargarCapitulosProyecto(true)
+      const capRefrescado = listaActualizada.find(c => Number(c.id) === Number(cap.id))
+      if (capRefrescado?.guion_json) {
+        setGuionCapitulo(capRefrescado.numero, capRefrescado.guion_json)
+      }
+
+      setPaginaSeleccionadaNum(Number(targetPagNum))
+      setVinetaSeleccionadaNum(nuevaVinNum)
+      setNotificacionExito(`✅ Viñeta ${nuevaVinNum} añadida a la Página ${targetPagNum}.`)
+      setTimeout(() => setNotificacionExito(null), 3500)
+    } catch (err) {
+      console.error('[PanelArtStudio] Error añadiendo viñeta:', err)
+      setErrorMensaje(err.response?.data?.detail || err.message || 'No se pudo crear la nueva viñeta.')
+    } finally {
+      setCreandoVineta(false)
     }
   }
 
@@ -234,7 +538,11 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
       String(c.numero_capitulo) === String(capNum)
     ) || capitulos[Number(capNum) - 1] || capitulos[0]
 
-    let guion = capitulosGuiones?.[cap?.id] || capitulosGuiones?.[cap?.numero]
+    const candStore = capitulosGuiones?.[cap?.id] || capitulosGuiones?.[cap?.numero]
+    let guion =
+      candStore && (!projectId || candStore._proyectoId === undefined || Number(candStore._proyectoId) === projectId)
+        ? candStore
+        : null
     if (!guion && cap?.guion_json) {
       try {
         guion = typeof cap.guion_json === 'string' ? JSON.parse(cap.guion_json) : cap.guion_json
@@ -249,8 +557,8 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
     if (cap?.paginas && cap.paginas.length > 0) {
       return cap.paginas.map(p => p.numero)
     }
-    return [1, 2, 3, 4]
-  }, [capitulos, capNum, capitulosGuiones])
+    return [1]
+  }, [capitulos, capNum, capitulosGuiones, projectId])
 
   // Desglose de viñetas de la página activa
   const vinetasDisponibles = useMemo(() => {
@@ -261,7 +569,11 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
       String(c.numero_capitulo) === String(capNum)
     ) || capitulos[Number(capNum) - 1] || capitulos[0]
 
-    let guion = capitulosGuiones?.[cap?.id] || capitulosGuiones?.[cap?.numero]
+    const candStore = capitulosGuiones?.[cap?.id] || capitulosGuiones?.[cap?.numero]
+    let guion =
+      candStore && (!projectId || candStore._proyectoId === undefined || Number(candStore._proyectoId) === projectId)
+        ? candStore
+        : null
     if (!guion && cap?.guion_json) {
       try {
         guion = typeof cap.guion_json === 'string' ? JSON.parse(cap.guion_json) : cap.guion_json
@@ -277,11 +589,11 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
       return vinetas.map((v, i) => Number(v.numero || v.vineta || v.num || i + 1))
     }
     return [1, 2, 3, 4]
-  }, [capitulos, capNum, pagNum, capitulosGuiones])
+  }, [capitulos, capNum, pagNum, capitulosGuiones, projectId])
 
   // Hidratación reactiva desde guion_json al seleccionar viñeta o al cargar capítulos
   useEffect(() => {
-    if (!capitulos || capitulos.length === 0) return
+    if (!projectId || !claveActual || !capitulos || capitulos.length === 0) return
 
     const vinetaGuardada = vinetasEstudio[claveActual]
 
@@ -290,7 +602,7 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
       return
     }
 
-    const datosGuion = extraerDatosVineta(capNum, pagNum, vinNum, capitulos, capitulosGuiones)
+    const datosGuion = extraerDatosVineta(capNum, pagNum, vinNum, capitulos, capitulosGuiones, projectId)
     if (datosGuion) {
       let idsPersonajes = datosGuion.personajes_ids || []
       if (idsPersonajes.length === 0 && datosGuion.personajes && Array.isArray(datosGuion.personajes) && personajes.length > 0) {
@@ -317,6 +629,15 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
 
   const handlePlanoChange = (e) => {
     setVinetaEstudio(claveActual, { plano: e.target.value })
+  }
+
+  const handleAnguloChange = (e) => {
+    setVinetaEstudio(claveActual, { angulo: e.target.value })
+  }
+
+  const handleFuerzaLoraChange = (e) => {
+    const val = Math.round(Number(e.target.value) * 100) / 100
+    setVinetaEstudio(claveActual, { lora_strength_override: val })
   }
 
   const handleDialogoChange = (e) => {
@@ -366,12 +687,16 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
       pagina_num: pagNum,
       vineta_num: vinNum,
       prompt: promptLimpio,
-      plano: planoSeleccionado || "Plano medio",
+      plano: planoSeleccionado || "Plano Medio (PM)",
+      angulo: anguloSeleccionado || "Normal (Nivel de ojos)",
       dialogo: dialogoTexto || "",
       personajes_ids: vinetaActiva.personajes_ids || [],
       aspect_ratio: aspectRatioSeleccionado || "1:1",
       seed: nuevaSeed,
-      referencia_extra_url: null
+      referencia_extra_url: null,
+      pose_id: poseSeleccionadaId || null,
+      controlnet_mode: controlnetModo || "openpose",
+      lora_strength_override: fuerzaLora,
     }
 
     console.log(">>> [PanelArtStudio] Despachando payload al backend:", payload)
@@ -388,12 +713,17 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
         console.log(">>> [PanelArtStudio] Fijando nueva imagen en Zustand:", nuevaUrl)
         const timestamp = Date.now()
 
+        if (resData.ai_telemetry) {
+          setTelemetriaVineta?.(resData.ai_telemetry)
+        }
+
         // Actualización directa e inmediata en el store global de Zustand
         setVinetaEstudio(claveActual, {
           imagen_url: nuevaUrl,
           descripcion: promptLimpio,
           plano: planoSeleccionado,
           prompt_usado: resData.prompt_usado || "",
+          ai_telemetry: resData.ai_telemetry || null,
           timestamp: timestamp
         })
 
@@ -499,48 +829,79 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
     <div className="space-y-6">
 
       {/* ── Cabecera de la Herramienta Entintada ── */}
-      <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[3px_3px_0px_0px_rgba(0,0,0,0.85)] dark:shadow-[3px_3px_0px_0px_rgba(255,255,255,0.1)]">
+      <div
+        className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl border shadow-sm"
+        style={{
+          backgroundColor: 'var(--mep-surface)',
+          borderColor: 'var(--mep-border)',
+          color: 'var(--mep-text)',
+        }}
+      >
         
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-amber-50 dark:bg-slate-800 flex items-center justify-center shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] flex-shrink-0">
+          <div
+            className="w-12 h-12 rounded-xl border flex items-center justify-center flex-shrink-0"
+            style={{
+              backgroundColor: 'var(--mep-bg)',
+              borderColor: 'var(--mep-border)',
+            }}
+          >
             <MangaIcon name="imagenes_ia_generadas" size={28} />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="font-titulo text-lg font-black text-slate-900 dark:text-white leading-tight">
+              <h3 className="font-titulo text-lg font-black leading-tight" style={{ color: 'var(--mep-text)' }}>
                 Generador de Viñetas (Panel Art Studio)
               </h3>
               {presetActual ? (
-                <span className="text-[10px] px-2.5 py-0.5 rounded-full border border-purple-500 bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-bold uppercase tracking-wider font-titulo flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-amber-400" />
+                <span
+                  className="text-[10px] px-2.5 py-0.5 rounded-full border font-bold uppercase tracking-wider font-titulo flex items-center gap-1"
+                  style={{
+                    backgroundColor: 'var(--mep-ai-bg)',
+                    borderColor: 'var(--mep-ai-border)',
+                    color: 'var(--mep-ai-text)',
+                  }}
+                >
+                  <Sparkles className="w-3 h-3" style={{ color: 'var(--mep-accent)' }} />
                   <span>{presetActual.nombre}</span>
                 </span>
               ) : (
-                <span className="text-[10px] px-2.5 py-0.5 rounded-full border border-slate-900 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 font-titulo">
+                <span
+                  className="text-[10px] px-2.5 py-0.5 rounded-full border font-bold uppercase tracking-wider font-titulo"
+                  style={{
+                    backgroundColor: 'var(--mep-bg)',
+                    borderColor: 'var(--mep-border)',
+                    color: 'var(--mep-text-muted)',
+                  }}
+                >
                   Firma {modo}
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5">
-              Genera ilustraciones de viñetas encadenadas por capítulo y página con anclajes de personajes anti-alucinación (FLUX.1 Dev).
+            <p className="text-xs font-medium mt-0.5" style={{ color: 'var(--mep-text-muted)' }}>
+              Genera ilustraciones de viñetas encadenadas por capítulo y página con anclajes de personajes anti-alucinación ({esLocal ? 'ComfyUI Local' : 'IA Cloud'}).
             </p>
           </div>
         </div>
 
-        {/* Badges de Estado Rápido y Motor FLUX */}
-        <div className="flex flex-wrap items-center gap-2 text-xs font-mono font-bold text-slate-700 dark:text-slate-300">
+        {/* Badges de Estado Rápido y Motor IA */}
+        <div className="flex flex-wrap items-center gap-2 text-xs font-mono font-bold" style={{ color: 'var(--mep-text-muted)' }}>
           <button
             type="button"
-            onClick={verificarEstadoMotor}
+            onClick={() => verificarEstadoMotor(true)}
             disabled={verificandoMotor}
-            className={`px-2.5 py-1 rounded-lg border-2 flex items-center gap-1.5 transition-colors cursor-pointer text-[11px] shadow-[1px_1px_0px_0px_rgba(0,0,0,0.85)] ${
+            className={`px-2.5 py-1 rounded-lg border flex items-center gap-1.5 transition-colors cursor-pointer text-[11px] ${
               motorOnline === true
-                ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                ? isDark
+                  ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/60'
+                  : 'bg-[#E3EFEA] text-[#1D5241] border-[#BBD6CA]'
                 : motorOnline === false
-                ? 'border-red-600 bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300'
-                : 'border-slate-400 bg-slate-100 dark:bg-slate-800 text-slate-500'
+                ? isDark
+                  ? 'bg-red-950/60 text-red-300 border-red-800/60'
+                  : 'bg-red-50 text-red-700 border-red-300'
+                : 'border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text-muted)]'
             }`}
-            title="Haz clic para comprobar el estado de FreeLLMAPI en el puerto 31415"
+            title={esLocal ? 'Haz clic para comprobar el estado de ComfyUI Local en el puerto 8188' : 'Haz clic para comprobar el estado del motor de imagen'}
           >
             <span className={`w-2 h-2 rounded-full ${
               motorOnline === true
@@ -560,15 +921,36 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
             </span>
           </button>
 
-          <span className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+          <span
+            className="px-2.5 py-1 rounded-lg border"
+            style={{
+              backgroundColor: 'var(--mep-bg)',
+              borderColor: 'var(--mep-border)',
+              color: 'var(--mep-text)',
+            }}
+          >
             Cap. {capNum}
           </span>
-          <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-          <span className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
+          <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+          <span
+            className="px-2.5 py-1 rounded-lg border"
+            style={{
+              backgroundColor: 'var(--mep-bg)',
+              borderColor: 'var(--mep-border)',
+              color: 'var(--mep-text)',
+            }}
+          >
             Pág. {pagNum}
           </span>
-          <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-          <span className="px-2.5 py-1 rounded-lg border-2 border-slate-900 dark:border-purple-500 bg-purple-100 dark:bg-purple-950 text-purple-900 dark:text-purple-200">
+          <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+          <span
+            className="px-2.5 py-1 rounded-lg border font-bold"
+            style={{
+              backgroundColor: 'var(--mep-accent)',
+              borderColor: 'var(--mep-accent)',
+              color: 'var(--mep-accent-text)',
+            }}
+          >
             Viñeta {vinNum}
           </span>
         </div>
@@ -577,7 +959,13 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
 
       {/* Alertas de Notificación de Éxito */}
       {notificacionExito && (
-        <div className="p-3.5 rounded-xl border-2 text-xs font-bold flex items-center justify-between shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] animate-fade-in border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200">
+        <div
+          className={`p-3.5 rounded-xl border text-xs font-bold flex items-center justify-between animate-fade-in ${
+            isDark
+              ? 'bg-emerald-950/50 border-emerald-800/60 text-emerald-200'
+              : 'bg-[#E3EFEA] border-[#BBD6CA] text-[#1D5241]'
+          }`}
+        >
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
             <span>{notificacionExito}</span>
@@ -599,14 +987,21 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
         <div className="col-span-12 lg:col-span-4 space-y-4">
 
           {/* 1. Selectores Encadenados (Capítulo -> Página -> Viñeta) */}
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border-2 border-slate-900 dark:border-slate-700 shadow-[3px_3px_0px_0px_rgba(0,0,0,0.85)] space-y-3">
+          <div
+            className="p-4 rounded-xl border shadow-sm space-y-3"
+            style={{
+              backgroundColor: 'var(--mep-surface)',
+              borderColor: 'var(--mep-border)',
+              color: 'var(--mep-text)',
+            }}
+          >
             
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
-              <span className="font-titulo text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                <Film className="w-3.5 h-3.5 text-purple-600" />
+            <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: 'var(--mep-border)' }}>
+              <span className="font-titulo text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
+                <Film className="w-3.5 h-3.5" style={{ color: 'var(--mep-accent)' }} />
                 <span>Navegador de Escena</span>
               </span>
-              <span className="text-[10px] text-slate-500 font-mono">
+              <span className="text-[10px] font-mono" style={{ color: 'var(--mep-text-muted)' }}>
                 {capitulos.length} Capítulos
               </span>
             </div>
@@ -614,7 +1009,7 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
             <div className="grid grid-cols-2 gap-2">
               {/* Selector de Capítulo */}
               <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 font-titulo">
+                <label className="text-[11px] font-bold font-titulo" style={{ color: 'var(--mep-text-muted)' }}>
                   Capítulo
                 </label>
                 <select
@@ -625,7 +1020,12 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
                     setPaginaSeleccionadaNum(1)
                     setVinetaSeleccionadaNum(1)
                   }}
-                  className="w-full text-xs font-bold p-2 rounded-lg border-2 border-slate-900 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white cursor-pointer font-mono"
+                  className="w-full text-xs font-bold p-2 rounded-lg border cursor-pointer font-mono"
+                  style={{
+                    backgroundColor: 'var(--mep-bg)',
+                    borderColor: 'var(--mep-border)',
+                    color: 'var(--mep-text)',
+                  }}
                 >
                   {capitulos.length > 0 ? (
                     capitulos.map(c => (
@@ -639,34 +1039,56 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
                 </select>
               </div>
 
-              {/* Selector de Página */}
+              {/* Selector de Página + botón + Página */}
               <div className="space-y-1">
-                <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 font-titulo">
+                <label className="text-[11px] font-bold font-titulo" style={{ color: 'var(--mep-text-muted)' }}>
                   Página
                 </label>
-                <select
-                  value={pagNum}
-                  onChange={(e) => {
-                    const num = parsearNumeroSeguro(e.target.value, 1)
-                    setPaginaSeleccionadaNum(num)
-                    setVinetaSeleccionadaNum(1)
-                  }}
-                  className="w-full text-xs font-bold p-2 rounded-lg border-2 border-slate-900 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white cursor-pointer font-mono"
-                >
-                  {paginasDisponibles.map(pNum => (
-                    <option key={pNum} value={pNum}>
-                      Página {pNum}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={pagNum}
+                    onChange={(e) => {
+                      const num = parsearNumeroSeguro(e.target.value, 1)
+                      setPaginaSeleccionadaNum(num)
+                      setVinetaSeleccionadaNum(1)
+                    }}
+                    className="flex-1 min-w-0 text-xs font-bold p-2 rounded-lg border cursor-pointer font-mono"
+                    style={{
+                      backgroundColor: 'var(--mep-bg)',
+                      borderColor: 'var(--mep-border)',
+                      color: 'var(--mep-text)',
+                    }}
+                  >
+                    {paginasDisponibles.map(pNum => (
+                      <option key={pNum} value={pNum}>
+                        Página {pNum}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleAgregarPagina}
+                    disabled={creandoPagina}
+                    title="Añadir nueva página al capítulo activo"
+                    className="px-2.5 py-2 rounded-lg border text-xs font-titulo font-bold flex items-center gap-1 cursor-pointer transition-all hover:opacity-90 active:scale-95 disabled:opacity-50 shrink-0"
+                    style={{
+                      backgroundColor: 'var(--mep-accent)',
+                      borderColor: 'var(--mep-accent)',
+                      color: 'var(--mep-accent-text)',
+                    }}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Página</span>
+                  </button>
+                </div>
               </div>
             </div>
 
-            {/* Selector de Viñetas tipo Chips */}
+            {/* Selector de Viñetas tipo Chips + botón + Viñeta */}
             <div className="space-y-1.5 pt-1">
-              <label className="text-[11px] font-bold text-slate-600 dark:text-slate-400 font-titulo flex items-center justify-between">
+              <label className="text-[11px] font-bold font-titulo flex items-center justify-between" style={{ color: 'var(--mep-text-muted)' }}>
                 <span>Viñeta de la Página {pagNum}</span>
-                <span className="text-[10px] text-purple-600 dark:text-purple-400 font-bold">
+                <span className="text-[10px] font-bold" style={{ color: 'var(--mep-accent)' }}>
                   Selecciona una viñeta
                 </span>
               </label>
@@ -678,76 +1100,187 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
                       key={vNum}
                       type="button"
                       onClick={() => setVinetaSeleccionadaNum(vNum)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer ${
-                        activa
-                          ? 'border-2 border-slate-900 dark:border-slate-500 bg-purple-600 text-white shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] scale-105'
-                          : 'border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200'
+                      className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-all cursor-pointer border ${
+                        activa ? 'scale-[1.03] shadow-xs' : 'hover:opacity-90'
                       }`}
+                      style={
+                        activa
+                          ? {
+                              backgroundColor: 'var(--mep-accent)',
+                              borderColor: 'var(--mep-accent)',
+                              color: 'var(--mep-accent-text)',
+                            }
+                          : {
+                              backgroundColor: 'var(--mep-bg)',
+                              borderColor: 'var(--mep-border)',
+                              color: 'var(--mep-text)',
+                            }
+                      }
                     >
                       Viñeta {vNum}
                     </button>
                   )
                 })}
+                <button
+                  type="button"
+                  onClick={() => handleAgregarVineta(pagNum)}
+                  disabled={creandoVineta}
+                  title={`Añadir nueva viñeta a la Página ${pagNum}`}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-titulo font-bold border border-dashed transition-all cursor-pointer flex items-center gap-1 disabled:opacity-50 hover:opacity-90"
+                  style={{
+                    backgroundColor: 'var(--mep-surface)',
+                    borderColor: 'var(--mep-accent)',
+                    color: 'var(--mep-accent)',
+                  }}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{creandoVineta ? 'Añadiendo...' : 'Viñeta'}</span>
+                </button>
               </div>
             </div>
 
           </div>
 
           {/* 2. Ficha de la Viñeta Seleccionada */}
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border-2 border-slate-900 dark:border-slate-700 shadow-[3px_3px_0px_0px_rgba(0,0,0,0.85)] space-y-3.5">
+          <div
+            className="p-4 rounded-xl border shadow-sm space-y-3.5"
+            style={{
+              backgroundColor: 'var(--mep-surface)',
+              borderColor: 'var(--mep-border)',
+              color: 'var(--mep-text)',
+            }}
+          >
             
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
-              <span className="font-titulo text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                <Camera className="w-3.5 h-3.5 text-indigo-600" />
+            <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: 'var(--mep-border)' }}>
+              <span className="font-titulo text-xs font-black uppercase tracking-wider flex items-center gap-1.5">
+                <Camera className="w-3.5 h-3.5" style={{ color: 'var(--mep-accent)' }} />
                 <span>Parámetros de la Viñeta {vinNum}</span>
               </span>
             </div>
 
-            {/* Plano de Cámara */}
-            <div className="space-y-1">
-              <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 font-titulo flex items-center gap-1">
-                <span>Plano de Cámara / Encuadre</span>
-              </label>
-              <select
-                value={planoSeleccionado}
-                onChange={handlePlanoChange}
-                className="w-full text-xs font-medium p-2 rounded-lg border-2 border-slate-900 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white cursor-pointer font-titulo font-semibold"
-              >
-                {PLANOS_CAMARA.map(p => (
-                  <option key={p.id} value={p.id}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
+            {/* Doble Selector de Cámara: Encuadre + Ángulo / Punto de vista */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold font-titulo flex items-center gap-1" style={{ color: 'var(--mep-text-muted)' }}>
+                  <span>1. Encuadre</span>
+                </label>
+                <select
+                  value={planoSeleccionado}
+                  onChange={handlePlanoChange}
+                  className="w-full text-xs p-2 rounded-lg border cursor-pointer font-titulo font-semibold"
+                  style={{
+                    backgroundColor: 'var(--mep-bg)',
+                    borderColor: 'var(--mep-border)',
+                    color: 'var(--mep-text)',
+                  }}
+                >
+                  {ENCUADRES_CAMARA.map(p => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold font-titulo flex items-center gap-1" style={{ color: 'var(--mep-text-muted)' }}>
+                  <span>2. Ángulo / Punto de vista</span>
+                </label>
+                <select
+                  value={anguloSeleccionado}
+                  onChange={handleAnguloChange}
+                  className="w-full text-xs p-2 rounded-lg border cursor-pointer font-titulo font-semibold"
+                  style={{
+                    backgroundColor: 'var(--mep-bg)',
+                    borderColor: 'var(--mep-border)',
+                    color: 'var(--mep-text)',
+                  }}
+                >
+                  {ANGULOS_CAMARA.map(a => (
+                    <option key={a.id} value={a.id}>
+                      {a.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Aviso informativo no bloqueante si se combina Plano Holandés con una pose recta */}
+            {/holand[eé]s|dutch/i.test(`${anguloSeleccionado || ''} ${planoSeleccionado || ''}`) &&
+              poseSeleccionadaId &&
+              poseSeleccionadaId !== 'pose_h14' && (
+                <div className="text-[11px] leading-snug text-[#9E6B3B] dark:text-amber-300 bg-[#F6EFE2] dark:bg-amber-950/40 border border-[#E2D0B4] dark:border-amber-700/60 rounded-lg px-2.5 py-2 font-titulo">
+                  Nota: las poses rectas de ControlNet reducen el efecto del Plano Holandés; usa &apos;Sin pose&apos; o &apos;h14 Esquiva holandesa&apos; para inclinación máxima.
+                </div>
+              )}
+
+            {/* Deslizador discreto de Fuerza de Estilo (LoRA) */}
+            <div className="space-y-1 pt-0.5">
+              <div className="flex items-center justify-between text-[11px] font-bold font-titulo" style={{ color: 'var(--mep-text-muted)' }}>
+                <span>Fuerza del Estilo (LoRA)</span>
+                <span className="font-mono font-bold" style={{ color: 'var(--mep-accent)' }}>
+                  {fuerzaLora.toFixed(2)}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.30}
+                max={0.85}
+                step={0.05}
+                value={fuerzaLora}
+                onChange={handleFuerzaLoraChange}
+                className="w-full cursor-pointer"
+                style={{ accentColor: 'var(--mep-accent)' }}
+                title="Baja el valor en escenas nocturnas, interiores o acción intensa para dar más libertad al escenario"
+              />
+              <div className="flex justify-between text-[9px] font-mono" style={{ color: 'var(--mep-text-muted)' }}>
+                <span>0.30 (Libre)</span>
+                <span>0.55 (Equilibrado)</span>
+                <span>0.85 (Estricto)</span>
+              </div>
             </div>
 
             {/* Formato / Aspect Ratio */}
             <div className="space-y-1">
-              <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 font-titulo flex items-center justify-between">
+              <label className="text-[11px] font-bold font-titulo flex items-center justify-between" style={{ color: 'var(--mep-text-muted)' }}>
                 <span>Relación de Aspecto de la Viñeta</span>
-                <span className="text-[10px] font-mono text-slate-500">{ratioConfig.resolucion}</span>
+                <span className="text-[10px] font-mono">{ratioConfig.resolucion}</span>
               </label>
               <div className="grid grid-cols-3 gap-1.5">
-                {ASPECT_RATIOS.map(ar => (
-                  <button
-                    key={ar.id}
-                    type="button"
-                    onClick={() => handleAspectRatioChange(ar.id)}
-                    className={`py-1.5 px-2 rounded-lg border text-center font-mono text-[11px] transition-all cursor-pointer ${
-                      aspectRatioSeleccionado === ar.id
-                        ? 'border-2 border-slate-900 bg-purple-600 text-white font-black shadow-[1px_1px_0px_0px_rgba(0,0,0,0.85)]'
-                        : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-medium'
-                    }`}
-                  >
-                    {ar.id}
-                  </button>
-                ))}
+                {ASPECT_RATIOS.map(ar => {
+                  const activa = aspectRatioSeleccionado === ar.id
+                  return (
+                    <button
+                      key={ar.id}
+                      type="button"
+                      onClick={() => handleAspectRatioChange(ar.id)}
+                      className={`py-1.5 px-2 rounded-lg border text-center font-mono text-[11px] transition-all cursor-pointer ${
+                        activa ? 'font-black shadow-xs' : 'font-medium hover:opacity-90'
+                      }`}
+                      style={
+                        activa
+                          ? {
+                              backgroundColor: 'var(--mep-accent)',
+                              borderColor: 'var(--mep-accent)',
+                              color: 'var(--mep-accent-text)',
+                            }
+                          : {
+                              backgroundColor: 'var(--mep-bg)',
+                              borderColor: 'var(--mep-border)',
+                              color: 'var(--mep-text)',
+                            }
+                      }
+                    >
+                      {ar.id}
+                    </button>
+                  )
+                })}
               </div>
             </div>
 
             {/* Descripción de Escena (Prompt Visual) */}
             <div className="space-y-1">
-              <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 font-titulo flex items-center justify-between">
+              <label className="text-[11px] font-bold font-titulo flex items-center justify-between" style={{ color: 'var(--mep-text-muted)' }}>
                 <span>Descripción Visual de la Escena</span>
                 <span className="text-[10px] text-red-500">* Obligatorio</span>
               </label>
@@ -756,48 +1289,107 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
                 value={descripcionVisual}
                 onChange={handleDescripcionChange}
                 placeholder="Ej: Kaelen desenvaina su espada mientras una ráfaga de fuego ilumina las ruinas ancestrales..."
-                className="w-full text-xs font-medium p-2.5 rounded-lg border-2 border-slate-900 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500 leading-relaxed"
+                className="w-full text-xs font-medium p-2.5 rounded-lg border focus:outline-none leading-relaxed"
+                style={{
+                  backgroundColor: 'var(--mep-bg)',
+                  borderColor: 'var(--mep-border)',
+                  color: 'var(--mep-text)',
+                }}
               />
+
+              {/* Micro-bloque colapsable: Guía rápida de Prompts */}
+              <div
+                className="rounded-lg border overflow-hidden"
+                style={{
+                  backgroundColor: 'var(--mep-bg)',
+                  borderColor: 'var(--mep-border)',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setMostrarGuiaPrompts(prev => !prev)}
+                  className="w-full px-2.5 py-1.5 flex items-center justify-between text-[11px] font-titulo font-semibold transition-colors cursor-pointer"
+                  style={{ color: 'var(--mep-text-muted)' }}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Sparkles className="w-3 h-3" style={{ color: 'var(--mep-accent)' }} />
+                    <span>Guía rápida de Prompts (SDXL)</span>
+                  </span>
+                  {mostrarGuiaPrompts ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+                {mostrarGuiaPrompts && (
+                  <ul
+                    className="px-3 pb-2.5 pt-1 text-[11px] space-y-1 border-t list-disc list-inside leading-snug font-titulo"
+                    style={{
+                      borderColor: 'var(--mep-border)',
+                      color: 'var(--mep-text-muted)',
+                    }}
+                  >
+                    <li><strong style={{ color: 'var(--mep-text)' }}>Alinea plano y escena:</strong> el tipo de plano ya se inyecta arriba; evita escribir otro encuadre contradictorio en el texto.</li>
+                    <li><strong style={{ color: 'var(--mep-text)' }}>Acciones visuales concretas:</strong> describe gestos, objetos, entorno e iluminación en lugar de pensamientos abstractos.</li>
+                    <li><strong style={{ color: 'var(--mep-text)' }}>2+ personajes con ControlNet:</strong> selecciona una <em>Pose ControlNet</em> para fijar posiciones y evitar mezcla de rostros.</li>
+                  </ul>
+                )}
+              </div>
             </div>
 
             {/* Diálogo / Narración (Referencia) */}
             <div className="space-y-1">
-              <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300 font-titulo flex items-center justify-between">
+              <label className="text-[11px] font-bold font-titulo flex items-center justify-between" style={{ color: 'var(--mep-text-muted)' }}>
                 <span>Diálogo / Texto de Narración (Referencia)</span>
-                <span className="text-[10px] text-slate-400">Opcional</span>
+                <span className="text-[10px] opacity-70">Opcional</span>
               </label>
               <input
                 type="text"
                 value={dialogoTexto}
                 onChange={handleDialogoChange}
                 placeholder="Ej: '¡No permitiré que destruyas este lugar!'"
-                className="w-full text-xs font-medium p-2 rounded-lg border-2 border-slate-900 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500"
+                className="w-full text-xs font-medium p-2 rounded-lg border focus:outline-none"
+                style={{
+                  backgroundColor: 'var(--mep-bg)',
+                  borderColor: 'var(--mep-border)',
+                  color: 'var(--mep-text)',
+                }}
               />
             </div>
 
           </div>
 
           {/* 3. Módulo de Coherencia de Personajes (Anti-Alucinación) */}
-          <div className="bg-white dark:bg-slate-900 p-4 rounded-xl border-2 border-slate-900 dark:border-slate-700 shadow-[3px_3px_0px_0px_rgba(0,0,0,0.85)] space-y-3">
+          <div
+            className="p-4 rounded-xl border shadow-sm space-y-3"
+            style={{
+              backgroundColor: 'var(--mep-surface)',
+              borderColor: 'var(--mep-border)',
+              color: 'var(--mep-text)',
+            }}
+          >
             
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
+            <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: 'var(--mep-border)' }}>
               <div className="flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5 text-purple-600" />
-                <span className="font-titulo text-xs font-black uppercase tracking-wider text-slate-800 dark:text-slate-200">
+                <Users className="w-3.5 h-3.5" style={{ color: 'var(--mep-accent)' }} />
+                <span className="font-titulo text-xs font-black uppercase tracking-wider">
                   Personajes en Escena (Anti-Alucinación)
                 </span>
               </div>
-              <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 font-bold font-mono">
+              <span
+                className="text-[10px] px-2 py-0.5 rounded-full font-bold font-mono border"
+                style={{
+                  backgroundColor: 'var(--mep-ai-bg)',
+                  borderColor: 'var(--mep-ai-border)',
+                  color: 'var(--mep-ai-text)',
+                }}
+              >
                 {personajesSeleccionados.length} activos
               </span>
             </div>
 
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight">
+            <p className="text-[11px] leading-tight" style={{ color: 'var(--mep-text-muted)' }}>
               Marca los personajes presentes en esta viñeta para anclar automáticamente sus rasgos físicos y vestimenta en el prompt.
             </p>
 
             {personajes.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[220px] overflow-y-auto pr-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[220px] overflow-y-auto pr-1 custom-scrollbar">
                 {personajes.map(p => {
                   const seleccionado = personajesSeleccionados.includes(p.id)
                   const avatarSrc = p.avatar_url ? obtenerUrlImagen(p.avatar_url) : getDefaultAvatar(p.rol)
@@ -807,34 +1399,47 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
                       key={p.id}
                       type="button"
                       onClick={() => handleTogglePersonaje(p.id)}
-                      className={`p-2 rounded-xl border-2 flex items-center gap-2 text-left transition-all cursor-pointer ${
-                        seleccionado
-                          ? 'border-purple-600 bg-purple-50 dark:bg-purple-950/50 shadow-[2px_2px_0px_0px_rgba(147,51,234,0.85)]'
-                          : 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 hover:bg-slate-100 opacity-75'
+                      className={`p-2 rounded-xl border flex items-center gap-2 text-left transition-all cursor-pointer ${
+                        seleccionado ? 'shadow-xs' : 'opacity-80 hover:opacity-100'
                       }`}
+                      style={{
+                        backgroundColor: seleccionado ? 'var(--mep-bg)' : 'transparent',
+                        borderColor: seleccionado ? 'var(--mep-accent)' : 'var(--mep-border)',
+                        color: 'var(--mep-text)',
+                      }}
                     >
                       <img
                         src={avatarSrc}
                         alt={p.nombre}
-                        className="w-8 h-8 rounded-lg object-cover border border-slate-900 flex-shrink-0"
+                        className="w-8 h-8 rounded-lg object-cover border flex-shrink-0"
+                        style={{ borderColor: 'var(--mep-border)' }}
                         onError={(e) => {
                           e.target.onerror = null
                           e.target.src = getDefaultAvatar(p.rol)
                         }}
                       />
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-titulo font-black text-slate-900 dark:text-white truncate">
+                        <p className="text-xs font-titulo font-black truncate">
                           {p.nombre}
                         </p>
-                        <p className="text-[10px] text-slate-500 capitalize truncate">
+                        <p className="text-[10px] capitalize truncate" style={{ color: 'var(--mep-text-muted)' }}>
                           {p.rol}
                         </p>
                       </div>
-                      <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
-                        seleccionado
-                          ? 'border-purple-600 bg-purple-600 text-white'
-                          : 'border-slate-400'
-                      }`}>
+                      <div
+                        className="w-4 h-4 rounded-full border-2 flex items-center justify-center flex-shrink-0"
+                        style={
+                          seleccionado
+                            ? {
+                                borderColor: 'var(--mep-accent)',
+                                backgroundColor: 'var(--mep-accent)',
+                                color: 'var(--mep-accent-text)',
+                              }
+                            : {
+                                borderColor: 'var(--mep-border)',
+                              }
+                        }
+                      >
                         {seleccionado && <span className="text-[9px] font-bold">✓</span>}
                       </div>
                     </button>
@@ -842,11 +1447,271 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
                 })}
               </div>
             ) : (
-              <div className="p-3 text-center rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500">
+              <div
+                className="p-3 text-center rounded-lg border border-dashed text-xs"
+                style={{
+                  borderColor: 'var(--mep-border)',
+                  color: 'var(--mep-text-muted)',
+                }}
+              >
                 Aún no hay personajes creados. Ve a la herramienta 'Personajes' para dar de alta al elenco.
               </div>
             )}
 
+          </div>
+
+          {/* 4. Selector Visual de Poses ControlNet (Opcional) */}
+          <div
+            className="rounded-xl border shadow-sm overflow-hidden"
+            style={{
+              backgroundColor: 'var(--mep-surface)',
+              borderColor: 'var(--mep-border)',
+              color: 'var(--mep-text)',
+            }}
+          >
+            {/* Cabecera Colapsable */}
+            <button
+              type="button"
+              onClick={() => setBloquePosesAbierto(prev => !prev)}
+              className="w-full p-4 flex items-center justify-between border-b transition-colors cursor-pointer text-left"
+              style={{
+                backgroundColor: 'var(--mep-bg)',
+                borderColor: 'var(--mep-border)',
+              }}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <Move className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--mep-accent)' }} />
+                <span className="font-titulo text-xs font-black uppercase tracking-wider truncate">
+                  Pose ControlNet (Opcional)
+                </span>
+                {poseSeleccionadaObj ? (
+                  <span
+                    className="text-[10px] px-2 py-0.5 rounded-full font-bold font-mono truncate max-w-[120px]"
+                    style={{
+                      backgroundColor: 'var(--mep-accent)',
+                      color: 'var(--mep-accent-text)',
+                    }}
+                  >
+                    {poseSeleccionadaObj.label || poseSeleccionadaObj.id}
+                  </span>
+                ) : (
+                  <span
+                    className="text-[10px] px-2 py-0.5 rounded-full font-medium border"
+                    style={{
+                      backgroundColor: 'var(--mep-surface)',
+                      borderColor: 'var(--mep-border)',
+                      color: 'var(--mep-text-muted)',
+                    }}
+                  >
+                    Sin pose (libre)
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {bloquePosesAbierto ? (
+                  <ChevronUp className="w-4 h-4 opacity-60" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 opacity-60" />
+                )}
+              </div>
+            </button>
+
+            {/* Contenido expandido */}
+            {bloquePosesAbierto && (
+              <div className="p-4 space-y-3.5">
+                
+                {/* Selector de Modo ControlNet: OpenPose vs Depth */}
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold font-titulo flex items-center justify-between" style={{ color: 'var(--mep-text-muted)' }}>
+                    <span>Modo ControlNet</span>
+                    <span className="text-[10px] font-mono uppercase font-bold" style={{ color: 'var(--mep-accent)' }}>
+                      {controlnetModo === 'openpose' ? 'Esqueleto / Acción' : 'Profundidad 3D / Volumen'}
+                    </span>
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { id: 'openpose', title: 'OpenPose', desc: 'Cuerpo entero y poses de acción' },
+                      { id: 'depth', title: 'Depth', desc: 'Planos medios, objetos y geometría' },
+                    ].map((m) => {
+                      const activo = controlnetModo === m.id
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => handleControlnetModoChange(m.id)}
+                          className="p-2 rounded-lg border text-left transition-all cursor-pointer"
+                          style={
+                            activo
+                              ? {
+                                  backgroundColor: 'var(--mep-accent)',
+                                  borderColor: 'var(--mep-accent)',
+                                  color: 'var(--mep-accent-text)',
+                                }
+                              : {
+                                  backgroundColor: 'var(--mep-bg)',
+                                  borderColor: 'var(--mep-border)',
+                                  color: 'var(--mep-text)',
+                                }
+                          }
+                        >
+                          <div className="font-titulo text-xs font-black">{m.title}</div>
+                          <div className="text-[10px] leading-tight opacity-80">{m.desc}</div>
+                        </button>
+                      )
+                    })}
+                  </div>
+                </div>
+
+                {/* Filtro Rápido de Orientación (Vertical 3:4 vs Horizontal 4:3 / 16:9) */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-bold font-titulo" style={{ color: 'var(--mep-text-muted)' }}>
+                      Catálogo de Poses
+                    </label>
+                    <div
+                      className="flex rounded-lg border p-0.5"
+                      style={{
+                        backgroundColor: 'var(--mep-bg)',
+                        borderColor: 'var(--mep-border)',
+                      }}
+                    >
+                      {[
+                        { id: 'vertical', label: `Vertical (3:4) · ${catalogoPoses.vertical.length}` },
+                        { id: 'horizontal', label: `Horizontal (4:3) · ${catalogoPoses.horizontal.length}` },
+                      ].map((tb) => (
+                        <button
+                          key={tb.id}
+                          type="button"
+                          onClick={() => setTabPoses(tb.id)}
+                          className="px-2.5 py-1 text-[11px] font-bold rounded-md font-titulo transition-all cursor-pointer"
+                          style={
+                            tabPoses === tb.id
+                              ? {
+                                  backgroundColor: 'var(--mep-surface)',
+                                  color: 'var(--mep-accent)',
+                                }
+                              : {
+                                  color: 'var(--mep-text-muted)',
+                                }
+                          }
+                        >
+                          {tb.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Opción default: Sin Pose (Libre) */}
+                  <button
+                    type="button"
+                    onClick={() => setVinetaEstudio(claveActual, { pose_id: null })}
+                    className={`w-full p-2 rounded-lg border flex items-center justify-between text-xs font-titulo transition-all cursor-pointer ${
+                      !poseSeleccionadaId ? 'font-bold' : 'border-dashed'
+                    }`}
+                    style={
+                      !poseSeleccionadaId
+                        ? {
+                            backgroundColor: 'var(--mep-bg)',
+                            borderColor: 'var(--mep-accent)',
+                            color: 'var(--mep-accent)',
+                          }
+                        : {
+                            backgroundColor: 'transparent',
+                            borderColor: 'var(--mep-border)',
+                            color: 'var(--mep-text-muted)',
+                          }
+                    }
+                  >
+                    <span className="flex items-center gap-2">
+                      <span
+                        className="w-2 h-2 rounded-full"
+                        style={{ backgroundColor: !poseSeleccionadaId ? 'var(--mep-accent)' : 'var(--mep-text-muted)' }}
+                      />
+                      Sin pose (generación libre de IA)
+                    </span>
+                    {!poseSeleccionadaId && <CheckCircle2 className="w-4 h-4" style={{ color: 'var(--mep-accent)' }} />}
+                  </button>
+
+                  {/* Grid de Miniaturas de Poses con Scrollbar Compacto */}
+                  <div className="grid grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1 custom-scrollbar">
+                    {posesDisponibles.map((pose) => {
+                      const seleccionada = poseSeleccionadaId === pose.id
+                      const previewSrc = pose.preview_url || `/comfyui/poses/${tabPoses}/${pose.file}`
+                      return (
+                        <button
+                          key={pose.id}
+                          type="button"
+                          onClick={() => handleSeleccionarPose(pose, tabPoses)}
+                          title={`${pose.label || pose.id} (${tabPoses === 'vertical' ? 'Sincroniza a 3:4' : 'Sincroniza a 4:3'})`}
+                          className={`group relative rounded-lg border-2 overflow-hidden flex flex-col transition-all cursor-pointer text-left ${
+                            seleccionada ? 'scale-[1.02]' : ''
+                          }`}
+                          style={{
+                            borderColor: seleccionada ? 'var(--mep-accent)' : 'var(--mep-border)',
+                            backgroundColor: 'var(--mep-bg)',
+                          }}
+                        >
+                          <div className={`w-full overflow-hidden bg-black flex items-center justify-center ${tabPoses === 'vertical' ? 'aspect-[3/4]' : 'aspect-[4/3]'}`}>
+                            <img
+                              src={previewSrc}
+                              alt={pose.label || pose.id}
+                              className="w-full h-full object-contain group-hover:scale-105 transition-transform duration-200"
+                              loading="lazy"
+                              onError={(e) => {
+                                e.target.style.display = 'none'
+                              }}
+                            />
+                          </div>
+                          <div
+                            className="p-1.5 border-t min-w-0"
+                            style={{
+                              backgroundColor: 'var(--mep-surface)',
+                              borderColor: 'var(--mep-border)',
+                            }}
+                          >
+                            <p className="text-[10px] font-titulo font-bold truncate leading-tight" style={{ color: 'var(--mep-text)' }}>
+                              {pose.label || pose.id}
+                            </p>
+                            <span className="text-[9px] font-mono font-semibold" style={{ color: 'var(--mep-accent)' }}>
+                              {tabPoses === 'vertical' ? '3:4' : '4:3'}
+                            </span>
+                          </div>
+                          {seleccionada && (
+                            <div
+                              className="absolute top-1 right-1 rounded-full p-0.5 shadow-md"
+                              style={{
+                                backgroundColor: 'var(--mep-accent)',
+                                color: 'var(--mep-accent-text)',
+                              }}
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            </div>
+                          )}
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {poseSeleccionadaObj && (
+                    <p
+                      className="text-[10px] font-titulo font-medium flex items-center gap-1 p-1.5 rounded-lg border"
+                      style={{
+                        backgroundColor: 'var(--mep-ai-bg)',
+                        borderColor: 'var(--mep-ai-border)',
+                        color: 'var(--mep-ai-text)',
+                      }}
+                    >
+                      <Sparkles className="w-3 h-3 flex-shrink-0" style={{ color: 'var(--mep-accent)' }} />
+                      <span>
+                        Pose activa: <strong>{poseSeleccionadaObj.label || poseSeleccionadaObj.id}</strong> ({controlnetModo}). Aspect ratio sincronizado.
+                      </span>
+                    </p>
+                  )}
+
+                </div>
+
+              </div>
+            )}
           </div>
 
         </div>
@@ -855,31 +1720,57 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
         <div className="col-span-12 lg:col-span-5 space-y-4">
 
           {/* Lienzo Contenedor de la Viñeta */}
-          <div className="bg-white dark:bg-slate-900 p-5 rounded-2xl border-2 border-slate-900 dark:border-slate-700 shadow-[4px_4px_0px_0px_rgba(0,0,0,0.85)] space-y-4">
+          <div
+            className="p-5 rounded-2xl border shadow-md space-y-4"
+            style={{
+              backgroundColor: 'var(--mep-surface)',
+              borderColor: 'var(--mep-border)',
+              color: 'var(--mep-text)',
+            }}
+          >
             
             {/* Cabecera del Lienzo */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3" style={{ borderColor: 'var(--mep-border)' }}>
               <div className="flex items-center gap-2">
-                <span className="font-manga text-xl text-purple-600 dark:text-purple-400">
+                <span className="font-manga text-xl" style={{ color: 'var(--mep-accent)' }}>
                   Viñeta #{vinNum}
                 </span>
-                <span className="text-xs text-slate-500 font-titulo">
+                <span className="text-xs font-titulo" style={{ color: 'var(--mep-text-muted)' }}>
                   (Cap. {capNum} · Pág. {pagNum})
                 </span>
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="text-xs px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-bold font-titulo text-slate-700 dark:text-slate-300">
+                <span
+                  className="text-xs px-2.5 py-1 rounded-lg border font-bold font-titulo"
+                  style={{
+                    backgroundColor: 'var(--mep-bg)',
+                    borderColor: 'var(--mep-border)',
+                    color: 'var(--mep-text)',
+                  }}
+                >
                   {planoSeleccionado}
                 </span>
-                <span className="text-xs px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono font-bold text-slate-700 dark:text-slate-300">
+                <span
+                  className="text-xs px-2.5 py-1 rounded-lg border font-mono font-bold"
+                  style={{
+                    backgroundColor: 'var(--mep-bg)',
+                    borderColor: 'var(--mep-border)',
+                    color: 'var(--mep-text)',
+                  }}
+                >
                   {aspectRatioSeleccionado}
                 </span>
                 {imagenGenerada && (
                   <button
                     type="button"
                     onClick={() => setLightboxAbierto(true)}
-                    className="p-1.5 rounded-lg border-2 border-slate-900 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-slate-700 dark:text-slate-300 shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] cursor-pointer"
+                    className="p-1.5 rounded-lg border cursor-pointer transition-colors hover:opacity-90"
+                    style={{
+                      backgroundColor: 'var(--mep-bg)',
+                      borderColor: 'var(--mep-border)',
+                      color: 'var(--mep-text)',
+                    }}
                     title="Ver en pantalla completa"
                   >
                     <ZoomIn className="w-4 h-4" />
@@ -889,19 +1780,28 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
             </div>
 
             {/* Visor de Imagen / Canvas en Aspect Ratio Exacto */}
-            <div className="w-full flex items-center justify-center p-2 bg-slate-100 dark:bg-slate-950 rounded-xl border-2 border-slate-900/40">
-              <div className={`w-full max-w-[620px] ${ratioConfig.aspectClass} rounded-xl overflow-hidden border-2 border-slate-900 bg-slate-900 shadow-[3px_3px_0px_0px_rgba(0,0,0,0.85)] relative flex items-center justify-center`}>
+            <div
+              className="w-full flex items-center justify-center p-2 rounded-xl border"
+              style={{
+                backgroundColor: 'var(--mep-bg)',
+                borderColor: 'var(--mep-border)',
+              }}
+            >
+              <div
+                className={`w-full max-w-[620px] ${ratioConfig.aspectClass} rounded-xl overflow-hidden border bg-slate-900 relative flex items-center justify-center`}
+                style={{ borderColor: 'var(--mep-border)' }}
+              >
                 
                 {generando ? (
-                  <div className="w-full h-full min-h-[420px] flex flex-col items-center justify-center bg-slate-900/60 border-2 border-dashed border-purple-500/50 rounded-xl p-6 text-center">
-                    <span className="w-12 h-12 border-4 border-purple-500 border-t-transparent rounded-full animate-spin mb-4"></span>
-                    <p className="text-white font-bold text-base">Sintetizando escena con FLUX.1 Dev...</p>
+                  <div className="w-full h-full min-h-[420px] flex flex-col items-center justify-center bg-slate-900/70 border-2 border-dashed rounded-xl p-6 text-center" style={{ borderColor: 'var(--mep-accent)' }}>
+                    <span className="w-12 h-12 border-4 border-t-transparent rounded-full animate-spin mb-4" style={{ borderColor: 'var(--mep-accent)', borderTopColor: 'transparent' }} />
+                    <p className="text-white font-bold text-base">Sintetizando escena con {esLocal ? 'ComfyUI Local' : 'IA Cloud'}...</p>
                     <p className="text-slate-400 text-xs mt-1">Inyectando Firma Visual y coherencia de personajes</p>
                   </div>
                 ) : imagenGenerada ? (
                   <div 
                     key={`container_${renderKey}`}
-                    className="relative w-full h-full min-h-[460px] flex items-center justify-center bg-slate-950 rounded-xl overflow-hidden border-2 border-slate-800 shadow-2xl"
+                    className="relative w-full h-full min-h-[460px] flex items-center justify-center bg-slate-950 rounded-xl overflow-hidden border border-slate-800 shadow-xl"
                   >
                     <img 
                       key={`img_${imagenGenerada}_${renderKey}`}
@@ -928,29 +1828,58 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
                     </div>
                   </div>
                 ) : (
-                  <LienzoVacio/>
+                  <LienzoVacio esLocal={esLocal} />
                 )}
 
               </div>
             </div>
 
-            {/* Visor de Auditoría: PROMPT MAESTRO INYECTADO EN FLUX.1 DEV */}
+            {/* Badge de Telemetría IA */}
+            {(vinetaActiva.ai_telemetry || telemetriaVineta) && (
+              <div
+                className="px-3 py-1.5 rounded-lg border text-xs font-mono flex items-center justify-between"
+                style={{
+                  backgroundColor: 'var(--mep-ai-bg)',
+                  borderColor: 'var(--mep-ai-border)',
+                  color: 'var(--mep-ai-text)',
+                }}
+              >
+                <span className="flex items-center gap-1.5">
+                  <span>🎨 Motor:</span>
+                  <strong>{(vinetaActiva.ai_telemetry || telemetriaVineta).model}</strong>
+                </span>
+                <span className="flex items-center gap-2">
+                  <span>{(vinetaActiva.ai_telemetry || telemetriaVineta).provider}</span>
+                  <span>•</span>
+                  <span className="font-bold" style={{ color: 'var(--mep-accent)' }}>{(vinetaActiva.ai_telemetry || telemetriaVineta).latency_ms}ms</span>
+                </span>
+              </div>
+            )}
+
+            {/* Visor de Auditoría: PROMPT MAESTRO INYECTADO EN COMFYUI LOCAL */}
             {promptUsado && (
-              <div className="p-3.5 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-slate-950 text-slate-200 shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] space-y-2">
-                <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
-                  <span className="font-bold font-titulo uppercase text-[10px] sm:text-xs text-purple-400 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-purple-400 flex-shrink-0" />
-                    <span>PROMPT MAESTRO INYECTADO EN FLUX.1 DEV:</span>
+              <div
+                className="p-3.5 rounded-xl border space-y-2"
+                style={{
+                  backgroundColor: 'var(--mep-bg)',
+                  borderColor: 'var(--mep-border)',
+                  color: 'var(--mep-text)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2 border-b pb-1.5" style={{ borderColor: 'var(--mep-border)' }}>
+                  <span className="font-bold font-titulo uppercase text-[10px] sm:text-xs flex items-center gap-1.5" style={{ color: 'var(--mep-accent)' }}>
+                    <Sparkles className="w-3.5 h-3.5 flex-shrink-0" />
+                    <span>PROMPT MAESTRO INYECTADO EN {esLocal ? 'COMFYUI LOCAL' : 'MOTOR IA'}:</span>
                   </span>
                   <span className={`font-mono text-[10px] px-2 py-0.5 rounded border font-bold ${
-                    promptUsado.length <= 1800
-                      ? 'border-emerald-500/50 bg-emerald-950/60 text-emerald-400'
-                      : 'border-red-500/50 bg-red-950/60 text-red-400'
+                    promptUsado.length <= (esLocal ? 680 : 1800)
+                      ? 'border-emerald-600/40 bg-emerald-600/15 text-emerald-700 dark:text-emerald-400'
+                      : 'border-red-500/50 bg-red-500/15 text-red-600 dark:text-red-400'
                   }`}>
-                    {promptUsado.length} / 1800 chars
+                    {promptUsado.length} / {esLocal ? 680 : 1800} chars
                   </span>
                 </div>
-                <p className="text-xs font-mono leading-relaxed text-slate-300 break-words max-h-32 overflow-y-auto pr-1">
+                <p className="text-xs font-mono leading-relaxed break-words max-h-32 overflow-y-auto pr-1 custom-scrollbar" style={{ color: 'var(--mep-text)' }}>
                   {promptUsado}
                 </p>
               </div>
@@ -958,32 +1887,46 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
 
             {/* Renderizado Visible de Alertas de Error */}
             {errorMensaje && (
-              <div className="mb-3 p-3 rounded-lg bg-red-500/20 border border-red-500/40 text-red-300 text-xs flex justify-between items-center animate-fade-in shadow-[2px_2px_0px_0px_rgba(220,38,38,0.85)]">
+              <div className="mb-3 p-3 rounded-lg bg-red-500/15 border border-red-500/40 text-red-600 dark:text-red-300 text-xs flex justify-between items-center animate-fade-in">
                 <span>⚠️ {errorMensaje}</span>
                 <button
                   type="button"
                   onClick={() => setErrorMensaje(null)}
-                  className="font-bold underline ml-2 cursor-pointer hover:text-white"
+                  className="font-bold underline ml-2 cursor-pointer"
                 >
                   Cerrar
                 </button>
               </div>
             )}
 
-            {/* Aviso de Motor FLUX Desconectado */}
+            {/* Aviso de Motor Desconectado */}
             {motorOnline === false && (
-              <div className="mb-3 p-3 rounded-xl bg-amber-500/10 border-2 border-amber-500/40 text-amber-300 text-xs flex items-center justify-between shadow-[2px_2px_0px_0px_rgba(245,158,11,0.5)]">
+              <div className="mb-3 p-3 rounded-xl bg-[#F6EFE2] dark:bg-amber-500/10 border border-[#E2D0B4] dark:border-amber-500/40 text-[#9E6B3B] dark:text-amber-300 text-xs flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse flex-shrink-0" />
-                  <span><strong>Motor FLUX.1 no detectado:</strong> El servicio FreeLLMAPI en el puerto 31415 no responde. Asegúrate de iniciarlo antes de solicitar la síntesis.</span>
+                  <span><strong>Motor {esLocal ? 'ComfyUI Local' : 'IA'} no detectado:</strong> {esLocal ? 'El servicio ComfyUI en el puerto 8188 no responde.' : 'El proveedor de imagen no responde.'} Asegúrate de iniciarlo antes de solicitar la síntesis.</span>
                 </div>
                 <button
                   type="button"
                   onClick={verificarEstadoMotor}
-                  className="ml-3 px-2.5 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-lg text-[10px] cursor-pointer whitespace-nowrap"
+                  className="ml-3 px-2.5 py-1 font-bold rounded-lg text-[10px] cursor-pointer whitespace-nowrap"
+                  style={{
+                    backgroundColor: 'var(--mep-accent)',
+                    color: 'var(--mep-accent-text)',
+                  }}
                 >
                   Reintentar
                 </button>
+              </div>
+            )}
+
+            {/* Aviso de descripción mínima obligatoria (< 15 caracteres) */}
+            {descripcionVisual.trim().length < 15 && (
+              <div className="mb-2 p-2.5 rounded-xl border border-[#E2D0B4] dark:border-amber-500/40 bg-[#F6EFE2] dark:bg-amber-950/30 text-[#9E6B3B] dark:text-amber-200 text-xs flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+                <span>
+                  Escribe una descripción visual de al menos 15 caracteres (actual: {descripcionVisual.trim().length}) para generar la viñeta.
+                </span>
               </div>
             )}
 
@@ -994,18 +1937,22 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
                 <button
                   type="button"
                   onClick={handleGenerarVineta}
-                  disabled={generando}
-                  className="py-3 px-5 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-gradient-to-r from-purple-600 via-indigo-600 to-purple-700 hover:from-purple-500 hover:to-indigo-500 text-white font-titulo font-black text-xs shadow-[3px_3px_0px_0px_rgba(15,23,42,0.9)] active:translate-x-[1px] active:translate-y-[1px] transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  disabled={generando || descripcionVisual.trim().length < 15}
+                  className="py-3 px-5 rounded-xl font-titulo font-black text-xs shadow-sm active:translate-y-[1px] transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed hover:brightness-105"
+                  style={{
+                    backgroundColor: 'var(--mep-accent)',
+                    color: 'var(--mep-accent-text)',
+                  }}
                 >
                   {generando ? (
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Sintetizando viñeta con FLUX.1...</span>
+                      <span>Sintetizando viñeta con {esLocal ? 'ComfyUI Local' : 'IA'}...</span>
                     </>
                   ) : (
                     <>
-                      <Sparkles className="w-4 h-4 text-amber-300" />
-                      <span>{imagenGenerada ? '[🔄 Regenerar Variación con FLUX.1]' : '[✨ Generar Ilustración de Viñeta con FLUX.1]'}</span>
+                      {imagenGenerada ? <RotateCcw className="w-4 h-4" /> : <Sparkles className="w-4 h-4" />}
+                      <span>{imagenGenerada ? `Regenerar Variación (${esLocal ? 'ComfyUI Local' : 'IA'})` : `Generar Ilustración de Viñeta (${esLocal ? 'ComfyUI Local' : 'IA'})`}</span>
                     </>
                   )}
                 </button>
@@ -1015,11 +1962,16 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
                     type="button"
                     onClick={handleGuardarVinetaBD}
                     disabled={guardando}
-                    className="py-3 px-4 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-emerald-600 hover:bg-emerald-500 text-white font-titulo font-black text-xs shadow-[3px_3px_0px_0px_rgba(15,23,42,0.9)] active:translate-x-[1px] active:translate-y-[1px] transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className="py-3 px-4 rounded-xl border font-titulo font-black text-xs shadow-sm active:translate-y-[1px] transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 hover:opacity-90"
+                    style={{
+                      backgroundColor: 'var(--mep-surface)',
+                      borderColor: 'var(--mep-accent)',
+                      color: 'var(--mep-accent)',
+                    }}
                     title="Sincronizar y vincular los metadatos en la tabla vinetas y guion_json"
                   >
                     <Save className="w-4 h-4" />
-                    <span>{guardando ? 'Guardando...' : '[💾 Guardar en BD]'}</span>
+                    <span>{guardando ? 'Guardando...' : 'Guardar en BD'}</span>
                   </button>
                 )}
               </div>
@@ -1029,7 +1981,7 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
                   <button
                     type="button"
                     onClick={handleBorrarIlustracionActual}
-                    className="px-3 py-2 rounded-lg bg-red-950/80 hover:bg-red-900 border border-red-800 text-red-200 text-xs font-bold flex items-center gap-1.5 transition shadow"
+                    className="px-3 py-2 rounded-lg bg-red-950/80 hover:bg-red-900 border border-red-800 text-red-200 text-xs font-bold flex items-center gap-1.5 transition shadow cursor-pointer"
                     title="Borrar ilustración de esta viñeta"
                   >
                     🗑️ Limpiar Viñeta
@@ -1037,10 +1989,15 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
                   <button
                     type="button"
                     onClick={handleDescargarImagen}
-                    className="py-3 px-4 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-slate-800 dark:text-slate-200 font-titulo font-bold text-xs shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] flex items-center gap-1.5 cursor-pointer"
+                    className="py-3 px-4 rounded-xl border font-titulo font-bold text-xs flex items-center gap-1.5 cursor-pointer hover:opacity-90"
+                    style={{
+                      backgroundColor: 'var(--mep-bg)',
+                      borderColor: 'var(--mep-border)',
+                      color: 'var(--mep-text)',
+                    }}
                   >
-                    <Download className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                    <span>[📥 Descargar PNG]</span>
+                    <Download className="w-4 h-4" style={{ color: 'var(--mep-accent)' }} />
+                    <span>Descargar PNG</span>
                   </button>
                 </div>
               )}
@@ -1063,6 +2020,8 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
               setPaginaSeleccionadaNum(pNum)
               setVinetaSeleccionadaNum(vNum)
             }}
+            onAgregarVineta={(targetPagNum) => handleAgregarVineta(targetPagNum)}
+            creandoVineta={creandoVineta}
             onMaquetarPagina={(pNum) => {
               if (proyecto?.id) {
                 navigate(`/editor/${proyecto.id}?tab=vinetas&cap=${capNum}&pag=${pNum}`)

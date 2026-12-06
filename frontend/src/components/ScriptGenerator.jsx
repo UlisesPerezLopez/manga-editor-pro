@@ -37,7 +37,8 @@ import {
 } from 'lucide-react'
 import useProjectStore from '../store/projectStore'
 import useAiStore from '../store/aiStore'
-import { charactersAPI, chaptersAPI } from '../services/api'
+import { useTheme } from '../context/ThemeContext'
+import { charactersAPI, chaptersAPI, generateAPI } from '../services/api'
 import MangaIcon from './common/MangaIcon'
 import { LEGENDARY_STYLES } from '../data/stylePresets'
 import {
@@ -56,7 +57,7 @@ export default function ScriptGenerator({
   onCapitulosCreados,
   onIrAFirmaVisual
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const { aiMode } = useAiStore()
   const {
     generarSinopsis,
@@ -66,6 +67,8 @@ export default function ScriptGenerator({
     guionGenerado,
     capitulosGuiones,
     sinopsisGenerada,
+    telemetriaSinopsis,
+    telemetriaCapitulo,
     errorGuion,
     errorSinopsis,
     setGuionCapitulo,
@@ -73,6 +76,7 @@ export default function ScriptGenerator({
     actualizarSinopsisGenerada,
     actualizarProyecto
   } = useProjectStore()
+  const { isDark } = useTheme()
 
   // ─── Estado del Capítulo Activo y Pestaña ─────────────────────────────────────
   const [capituloActivoNum, setCapituloActivoNum] = useState(1)
@@ -81,10 +85,30 @@ export default function ScriptGenerator({
   const [tituloCapitulo, setTituloCapitulo] = useState('')
   const [guionCapituloTexto, setGuionCapituloTexto] = useState('')
 
-  // ─── Guion Activo Aislado para el Capítulo Seleccionado (Acceso Seguro) ──────
-  const guionActivo = (capitulosGuiones && capituloActivoNum)
+  // ─── Guion Activo Aislado para el Capítulo Seleccionado (Acceso Seguro por proyecto) ──
+  const guionActivoCand = (capitulosGuiones && capituloActivoNum)
     ? capitulosGuiones[capituloActivoNum] || null
     : null
+  const guionActivo =
+    guionActivoCand &&
+    (!proyecto?.id || guionActivoCand._proyectoId === undefined || Number(guionActivoCand._proyectoId) === Number(proyecto.id))
+      ? guionActivoCand
+      : null
+
+  // ─── Sinopsis Efectiva del Episodio (sincronizada con Sinopsis y Arcos + BD) ──
+  const capituloActualBD = capitulosBD.find(c => c.numero === capituloActivoNum) || null
+  const capituloSugeridoArco = sinopsisGenerada?.estructura_capitulos?.find(
+    c => parseInt(c.numero, 10) === capituloActivoNum
+  ) || null
+  const sinopsisEpisodioEfectiva = (
+    guionActivo?.sinopsis ||
+    guionActivo?.sinopsis_episodio ||
+    guionCapituloTexto ||
+    capituloActualBD?.sinopsis ||
+    capituloActualBD?.resumen ||
+    capituloSugeridoArco?.gancho ||
+    ''
+  ).trim()
 
   // ─── Modo del Proyecto ───────────────────────────────────────────────────────
   const modoProyecto = proyecto?.modo_creacion || 'propio'
@@ -129,6 +153,7 @@ export default function ScriptGenerator({
   )
   const [flashPremisaAdoptada, setFlashPremisaAdoptada] = useState(false)
   const [flashCapituloAdoptado, setFlashCapituloAdoptado] = useState(false)
+  const [generandoIdea, setGenerandoIdea] = useState(false)
 
   // ─── Estados de Persistencia & Feedback ─────────────────────────────────────
   const [guardandoSinopsis, setGuardandoSinopsis] = useState(false)
@@ -243,7 +268,18 @@ export default function ScriptGenerator({
             }
           }
           if (parsedGuion && typeof parsedGuion === 'object') {
-            setGuionCapitulo(c.numero, parsedGuion)
+            const sinopsisSincronizada =
+              (parsedGuion.sinopsis || '').trim() ||
+              (parsedGuion.sinopsis_episodio || '').trim() ||
+              (c.sinopsis || '').trim()
+            setGuionCapitulo(
+              c.numero,
+              {
+                ...parsedGuion,
+                sinopsis: sinopsisSincronizada,
+              },
+              proyecto.id
+            )
           }
         }
       })
@@ -264,7 +300,24 @@ export default function ScriptGenerator({
   }, [cargarCapitulos])
 
   // Sincronizar idea flash al cambiar de género o tono
-  const regenerarFlashPremisa = () => {
+  const regenerarFlashPremisa = async () => {
+    setGenerandoIdea(true)
+    try {
+      const res = await generateAPI.generarFlashIdea({
+        genre: form.genero || 'Shōnen / Aventura',
+        tone: form.tono || 'Épico y emotivo',
+        language: i18n?.language || 'es'
+      })
+      if (res?.data?.idea) {
+        setFlashPremisa(res.data.idea)
+        setFlashPremisaAdoptada(false)
+        return
+      }
+    } catch (err) {
+      console.warn('Fallback local para flash idea:', err)
+    } finally {
+      setGenerandoIdea(false)
+    }
     const nueva = obtenerIdeaPremisa(form.genero, form.tono, flashPremisa)
     setFlashPremisa(nueva)
     setFlashPremisaAdoptada(false)
@@ -332,13 +385,16 @@ export default function ScriptGenerator({
     setGuardandoSinopsis(true)
     setSinopsisGuardadaExito(false)
     try {
+      const sinopsisFinal = sinopsisGenerada?.sinopsis_contraportada || sinopsisGenerada?.sinopsis_general || form.premisa
       await actualizarProyecto(proyecto.id, {
         premisa: form.premisa,
-        sinopsis: form.premisa,
+        sinopsis: sinopsisFinal,
         genero: form.genero,
         tono: form.tono,
-        num_capitulos: parseInt(form.num_capitulos, 10) || 5
+        num_capitulos: parseInt(form.num_capitulos, 10) || 5,
+        guion_json: sinopsisGenerada || undefined
       })
+      useProjectStore.getState().invalidarBorradorPortada?.()
       setSinopsisGuardadaExito(true)
       setTimeout(() => setSinopsisGuardadaExito(false), 3000)
     } catch (err) {
@@ -630,14 +686,21 @@ export default function ScriptGenerator({
     if (!proyecto?.id) return
     setGuardandoPersonaje(prev => ({ ...prev, [idx]: true }))
     try {
+      const descCandidata = (p.descripcion_fisica || p.descripcion || p.apariencia || '').trim()
+      const descFallback = [p.rol ? `Rol: ${p.rol}` : '', p.personalidad || '', p.motivacion || '']
+        .filter(Boolean)
+        .join('. ')
       await charactersAPI.crear(proyecto.id, {
         nombre: p.nombre,
         rol: p.rol || 'protagonista',
         motivacion: p.motivacion || '',
-        descripcion_fisica: `Diseño narrativo conceptual: ${p.nombre}`,
+        personalidad: p.personalidad || '',
+        ropa_tipica: p.ropa_tipica || p.vestimenta || '',
+        descripcion_fisica: descCandidata || descFallback,
         generar_ficha_ia: true
       })
       setPersonajesAceptados(prev => ({ ...prev, [idx]: true }))
+      useProjectStore.getState().invalidarBorradorPortada?.()
       onPersonajeCreado?.()
     } catch (err) {
       alert(err.response?.data?.detail || 'Error al guardar personaje en el proyecto')
@@ -767,71 +830,84 @@ export default function ScriptGenerator({
         </div>
       )}
 
-      {modoProyecto === 'legendario' && (
-        <div className="bg-purple-500/10 border-2 border-purple-500/30 rounded-2xl p-4 flex items-start gap-3.5 backdrop-blur-sm">
-          <div className="w-10 h-10 rounded-xl bg-purple-500/20 border border-purple-500/40 flex items-center justify-center flex-shrink-0">
-            {estiloLegendarioInfo?.icon ? (
-              <img src={estiloLegendarioInfo.icon} alt="Icono Estilo" className="w-8 h-8 rounded-lg object-cover" />
-            ) : (
-              <MangaIcon name="modo_legendario" size={24} />
-            )}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="text-purple-600 dark:text-purple-300 text-sm font-bold font-titulo">
-                {t('studio.legendaryStyle') || 'Estilo Legendario'}: {estiloLegendarioInfo?.name || proyecto?.estilo_legendario?.replace(/_/g, ' ') || 'Estilo Maestro'}
-              </span>
-              <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-md bg-purple-500/20 text-purple-600 dark:text-purple-300 font-bold">
-                {t('studio.locked') || 'Bloqueado'}
-              </span>
-            </div>
-            <p className="text-rdc-muted text-xs mt-0.5 leading-relaxed">
-              {estiloLegendarioInfo?.subtitle || 'Directrices de entintado y narrativa calibradas con los pesos maestros.'}
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* ── MODO ALEATORIO: FICHA OFICIAL DEL ESTILO SORTEADO ── */}
-      {modoProyecto === 'aleatorio' && estiloSorteado && (
-        <div className="bg-slate-900/5 dark:bg-slate-800/40 border-2 border-slate-900/20 dark:border-slate-700/60 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 backdrop-blur-sm shadow-sm">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center flex-shrink-0 shadow-xs">
-              {estiloSorteado.icon ? (
-                <img
-                  src={estiloSorteado.icon}
-                  alt={estiloSorteado.name}
-                  className="w-10 h-10 object-contain flex-shrink-0"
-                />
+      {modoProyecto === 'legendario' && (() => {
+        const styleIdLeg = estiloLegendarioInfo?.id || (proyecto?.estilo_legendario || '').replace('aleatorio_', '')
+        const nombreLeg = styleIdLeg
+          ? t(`legendaryStyles.${styleIdLeg}.name`, { defaultValue: estiloLegendarioInfo?.name || styleIdLeg.replace(/_/g, ' ') })
+          : (estiloLegendarioInfo?.name || 'Estilo Maestro')
+        const subtituloLeg = styleIdLeg
+          ? t(`legendaryStyles.${styleIdLeg}.subtitle`, { defaultValue: estiloLegendarioInfo?.subtitle || estiloLegendarioInfo?.descripcion || 'Directrices de entintado y narrativa calibradas con los pesos maestros.' })
+          : (estiloLegendarioInfo?.subtitle || 'Directrices de entintado y narrativa calibradas con los pesos maestros.')
+        return (
+          <div className="bg-[var(--mep-surface)] border border-[var(--mep-border)] rounded-2xl p-4 flex items-start gap-3.5 backdrop-blur-sm">
+            <div className="w-10 h-10 rounded-xl bg-[var(--mep-bg)] border border-[var(--mep-border)] flex items-center justify-center flex-shrink-0">
+              {estiloLegendarioInfo?.icon ? (
+                <img src={estiloLegendarioInfo.icon} alt={nombreLeg} className="w-8 h-8 rounded-lg object-cover" />
               ) : (
-                <MangaIcon name="modo_aleatorio" size={24} />
+                <MangaIcon name="modo_legendario" size={24} />
               )}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-bold text-slate-900 dark:text-white text-sm font-titulo">
-                  {t('studio.sortedStyle') || 'Estilo Sorteado'}: {estiloSorteado.name}
+              <div className="flex items-center gap-2">
+                <span className="text-[var(--mep-text)] text-sm font-bold font-titulo">
+                  {t('studio.legendaryStyle') || 'Estilo Legendario'}: {nombreLeg}
                 </span>
-                <span className="text-[10px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30">
-                  {t('studio.randomLocked') || 'Aleatorio Bloqueado'}
+                <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-md bg-[var(--mep-bg)] border border-[var(--mep-border)] text-[var(--mep-accent)] font-bold">
+                  {t('studio.locked') || 'Bloqueado'}
                 </span>
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
-                {estiloSorteado.subtitle}
+              <p className="text-[var(--mep-text-muted)] text-xs mt-0.5 leading-relaxed">
+                {subtituloLeg}
               </p>
             </div>
           </div>
+        )
+      })()}
 
-          <button
-            type="button"
-            onClick={sortearNuevoEstilo}
-            className="flex-shrink-0 px-3.5 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 text-xs font-titulo font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer active:scale-95"
-            title="Sortear otro estilo del catálogo oficial de 25 estilos"
-          >
-            <span>{t('studio.rollAnotherStyle') || '🎲 Sortear Otro Estilo'}</span>
-          </button>
-        </div>
-      )}
+      {/* ── MODO ALEATORIO: FICHA OFICIAL DEL ESTILO SORTEADO ── */}
+      {modoProyecto === 'aleatorio' && estiloSorteado && (() => {
+        const nombreSort = t(`legendaryStyles.${estiloSorteado.id}.name`, { defaultValue: estiloSorteado.name })
+        const subtituloSort = t(`legendaryStyles.${estiloSorteado.id}.subtitle`, { defaultValue: estiloSorteado.subtitle || estiloSorteado.descripcion || '' })
+        return (
+          <div className="bg-[var(--mep-surface)] border border-[var(--mep-border)] rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 backdrop-blur-sm shadow-sm">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-12 h-12 rounded-xl bg-[var(--mep-bg)] border border-[var(--mep-border)] flex items-center justify-center flex-shrink-0 shadow-xs">
+                {estiloSorteado.icon ? (
+                  <img
+                    src={estiloSorteado.icon}
+                    alt={nombreSort}
+                    className="w-10 h-10 object-contain flex-shrink-0"
+                  />
+                ) : (
+                  <MangaIcon name="modo_aleatorio" size={24} />
+                )}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-[var(--mep-text)] text-sm font-titulo">
+                    {t('studio.sortedStyle') || 'Estilo Sorteado'}: {nombreSort}
+                  </span>
+                  <span className="text-[10px] uppercase tracking-wider font-semibold px-2 py-0.5 rounded bg-[var(--mep-bg)] text-[var(--mep-accent)] border border-[var(--mep-border)]">
+                    {t('studio.randomLocked') || 'Aleatorio Bloqueado'}
+                  </span>
+                </div>
+                <p className="text-xs text-[var(--mep-text-muted)] mt-0.5 leading-relaxed">
+                  {subtituloSort}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={sortearNuevoEstilo}
+              className="flex-shrink-0 px-3.5 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 text-xs font-titulo font-bold rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+              title="Sortear otro estilo del catálogo oficial de 25 estilos"
+            >
+              <span>{t('studio.rollAnotherStyle') || '🎲 Sortear Otro Estilo'}</span>
+            </button>
+          </div>
+        )
+      })()}
 
       {/* ── SELECTOR DE PESTAÑA PRINCIPAL (1.1 / 1.2) ── */}
       <div className="grid grid-cols-2 gap-3">
@@ -876,220 +952,279 @@ export default function ScriptGenerator({
           PESTAÑA 1.1: SINOPSIS Y ARCOS (Premisa del Proyecto)
          ══════════════════════════════════════════════════════════════════════════ */}
       {modo === 'sinopsis' && (
-        <div className="space-y-5 bg-rdc-card/40 border border-rdc-border rounded-2xl p-5 sm:p-6 backdrop-blur-sm">
+        <div className="bg-rdc-card/40 border border-rdc-border rounded-2xl p-5 sm:p-6 backdrop-blur-sm">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
 
-          {/* 1. SELECTORES BASE SUPERIORES */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            
-            {/* Selector de Género (Bloqueado/Fijado en Modo Aleatorio) */}
-            <div>
-              <label className="block text-rdc-text text-xs uppercase font-bold font-titulo mb-1.5 flex items-center justify-between">
-                <span>{t('scriptGenerator.genre') || 'Género'}</span>
-                {modoProyecto === 'aleatorio' && (
-                  <span className="text-[10px] font-mono uppercase text-amber-600 dark:text-amber-400 font-semibold flex items-center gap-1">
-                    <Lock className="w-3 h-3" /> Bloqueado
-                  </span>
-                )}
-              </label>
-              <select
-                name="genero"
-                value={form.genero}
-                onChange={handleGeneroChange}
-                disabled={modoProyecto === 'aleatorio'}
-                className={`w-full rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-medium transition-colors ${
-                  modoProyecto === 'aleatorio'
-                    ? 'opacity-80 cursor-not-allowed bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 select-none'
-                    : 'bg-rdc-secondary border border-rdc-border text-rdc-text focus:outline-none focus:border-rdc-accent'
+            {/* COLUMNA IZQUIERDA (5 cols): Configuración (Género, Tono, Capítulos) + Flash Idea */}
+            <div className="xl:col-span-5 space-y-5">
+
+              {/* 1. SELECTORES BASE */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 xl:grid-cols-2 gap-4">
+                
+                {/* Selector de Género (Bloqueado/Fijado en Modo Aleatorio) */}
+                <div className="xl:col-span-2">
+                  <label htmlFor="select-genero-script" className="block text-rdc-text text-xs uppercase font-bold font-titulo mb-1.5 flex items-center justify-between">
+                    <span>{t('scriptGenerator.genre') || 'Género'}</span>
+                    {modoProyecto === 'aleatorio' && (
+                      <span className="text-[10px] font-mono uppercase text-amber-600 dark:text-amber-400 font-semibold flex items-center gap-1">
+                        <Lock className="w-3 h-3" /> Bloqueado
+                      </span>
+                    )}
+                  </label>
+                  <select
+                    id="select-genero-script"
+                    name="genero"
+                    value={form.genero}
+                    onChange={handleGeneroChange}
+                    disabled={modoProyecto === 'aleatorio'}
+                    className={`w-full rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-medium transition-colors ${
+                      modoProyecto === 'aleatorio'
+                        ? 'opacity-80 cursor-not-allowed bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 select-none'
+                        : 'bg-rdc-secondary border border-rdc-border text-rdc-text focus:outline-none focus:border-rdc-accent'
+                    }`}
+                  >
+                    {GENEROS_DISPONIBLES.map(g => (
+                      <option key={g} value={g}>{t(`script.genres.${g}`) || g}</option>
+                    ))}
+                  </select>
+                  {modoProyecto === 'aleatorio' && (
+                    <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1.5 flex items-center gap-1.5 font-titulo leading-tight">
+                      <Lock className="w-3 h-3 flex-shrink-0" />
+                      <span>{t('script.lockedGenreNote') || 'Género fijado por el estilo aleatorio. Pulsa "Sortear Otro Estilo" para cambiarlo.'}</span>
+                    </p>
+                  )}
+                </div>
+
+                {/* Selector de Tono (100% Interactivo en todos los modos) */}
+                <div>
+                  <label htmlFor="select-tono-script" className="block text-rdc-text text-xs uppercase font-bold font-titulo mb-1.5">
+                    {t('scriptGenerator.tone') || 'Tono'}
+                  </label>
+                  <select
+                    id="select-tono-script"
+                    name="tono"
+                    value={form.tono}
+                    onChange={handleTonoChange}
+                    className="w-full bg-rdc-secondary border border-rdc-border rounded-xl px-3.5 py-2.5 text-rdc-text text-xs sm:text-sm font-medium focus:outline-none focus:border-rdc-accent transition-colors"
+                  >
+                    {TONOS_DISPONIBLES.map(tOption => (
+                      <option key={tOption} value={tOption}>{t(`script.tones.${tOption}`) || tOption}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Número de Capítulos Planificados */}
+                <div>
+                  <label htmlFor="input-num-capitulos-script" className="block text-rdc-text text-xs uppercase font-bold font-titulo mb-1.5">
+                    {t('scriptGenerator.numChapters') || 'Capítulos Planificados'}
+                  </label>
+                  <input
+                    id="input-num-capitulos-script"
+                    type="number"
+                    name="num_capitulos"
+                    value={form.num_capitulos}
+                    onChange={e => setForm(prev => ({ ...prev, num_capitulos: e.target.value }))}
+                    min={1}
+                    max={20}
+                    className="w-full bg-rdc-secondary border border-rdc-border rounded-xl px-3.5 py-2.5 text-rdc-text text-xs sm:text-sm font-medium focus:outline-none focus:border-rdc-accent transition-colors"
+                  />
+                </div>
+              </div>
+
+              {/* 2. CAJA DE IDEA RÁPIDA (FLASH IDEA GENERATOR) */}
+              <div
+                className={`rounded-2xl p-4 sm:p-5 relative transition-all border ${
+                  isDark
+                    ? 'bg-[var(--mep-surface)] border-[var(--mep-border)] text-[var(--mep-text)]'
+                    : 'bg-[#EDF2F4] border-[#C8D6DD] text-[#1F2421]'
                 }`}
               >
-                {GENEROS_DISPONIBLES.map(g => (
-                  <option key={g} value={g}>{t(`script.genres.${g}`) || g}</option>
-                ))}
-              </select>
-              {modoProyecto === 'aleatorio' && (
-                <p className="text-[11px] text-amber-600 dark:text-amber-400 mt-1.5 flex items-center gap-1.5 font-titulo leading-tight">
-                  <Lock className="w-3 h-3 flex-shrink-0" />
-                  <span>{t('script.lockedGenreNote') || 'Género fijado por el estilo aleatorio. Pulsa "Sortear Otro Estilo" para cambiarlo.'}</span>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2">
+                    <Lightbulb
+                      className="w-4 h-4 animate-pulse"
+                      style={{ color: isDark ? 'var(--mep-accent)' : '#3A5A6B' }}
+                    />
+                    <span
+                      className="font-titulo font-bold text-xs uppercase tracking-wider"
+                      style={{ color: isDark ? 'var(--mep-accent)' : '#3A5A6B' }}
+                    >
+                      {t('script.flashIdeaTitle') || 'Caja de Idea Rápida (Flash Idea)'}
+                    </span>
+                  </div>
+                  <span
+                    className={`text-[10px] uppercase font-mono px-2 py-0.5 rounded-full font-semibold border ${
+                      isDark
+                        ? 'bg-[var(--mep-bg)] border-[var(--mep-border)] text-[var(--mep-text-muted)]'
+                        : 'bg-[#FCFBF8] border-[#C8D6DD] text-[#3A5A6B]'
+                    }`}
+                  >
+                    {t('script.instantSuggestion') || 'Sugerencia Instantánea'}
+                  </span>
+                </div>
+
+                <p
+                  className="text-sm leading-relaxed italic my-2"
+                  style={{ color: isDark ? 'var(--mep-text)' : '#1F2421' }}
+                >
+                  "{flashPremisa}"
                 </p>
+
+                <div
+                  className={`flex items-center justify-end gap-2.5 mt-3 pt-2 border-t ${
+                    isDark ? 'border-[var(--mep-border)]' : 'border-[#C8D6DD]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    id="btn-flash-idea-script"
+                    name="btn-flash-idea"
+                    onClick={regenerarFlashPremisa}
+                    disabled={generandoIdea}
+                    className="px-3 py-1.5 bg-rdc-secondary hover:bg-rdc-card text-rdc-text text-xs font-titulo font-medium rounded-xl border border-rdc-border flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                    title={t('script.generateAnotherSuggestion') || 'Generar otra sugerencia rápida'}
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${generandoIdea ? 'animate-spin' : ''}`} />
+                    <span>{generandoIdea ? (t('script.generatingIdea') || 'Generando...') : (t('script.newIdea') || 'Nueva Idea')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-adopt-idea-script"
+                    name="btn-adopt-idea"
+                    onClick={adoptarIdeaPremisa}
+                    className="px-3.5 py-1.5 text-xs font-titulo font-bold rounded-xl flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:brightness-105"
+                    style={{
+                      backgroundColor: flashPremisaAdoptada ? '#1D5241' : 'var(--mep-accent)',
+                      color: flashPremisaAdoptada ? '#FFFFFF' : 'var(--mep-accent-text)',
+                    }}
+                  >
+                    {flashPremisaAdoptada ? (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{t('script.ideaAdopted') || '¡Idea Adoptada!'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>{t('script.adoptIdea') || 'Adoptar Idea'}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* COLUMNA DERECHA (7 cols): Premisa / Sinopsis editable + Acciones */}
+            <div className="xl:col-span-7 space-y-4 flex flex-col">
+
+              {/* 3. CAMPO EDITABLE: PREMISA INICIAL / SINOPSIS */}
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label htmlFor="textarea-premisa-script" className="text-rdc-text text-xs uppercase tracking-wider font-bold font-titulo flex items-center gap-1.5">
+                    <BookOpen className="w-3.5 h-3.5 text-rdc-accent" />
+                    {t('script.initialPremiseTitle') || 'Premisa Inicial / Sinopsis del Proyecto'}
+                  </label>
+                  <span className="text-[11px] text-rdc-muted font-mono">
+                    {t('script.charactersCount', { count: form.premisa.length }) || `${form.premisa.length} caracteres`}
+                  </span>
+                </div>
+
+                <textarea
+                  id="textarea-premisa-script"
+                  name="premisa"
+                  value={form.premisa}
+                  onChange={e => setForm(prev => ({ ...prev, premisa: e.target.value }))}
+                  rows={7}
+                  placeholder={t('script.premisePlaceholder') || 'Describe el núcleo narrativo, el conflicto del protagonista y el objetivo principal de la obra... O adopta una idea sugerida a la izquierda.'}
+                  className="w-full bg-rdc-secondary/70 border-2 border-slate-900 dark:border-slate-700 rounded-xl
+                             p-3.5 text-rdc-text placeholder-rdc-muted text-sm leading-relaxed
+                             focus:outline-none focus:border-rdc-accent resize-y
+                             shadow-[2px_2px_0px_0px_rgba(0,0,0,0.15)] dark:shadow-none
+                             transition-colors duration-200"
+                />
+              </div>
+
+              {/* 4. BOTONES DE ACCIÓN: GUARDAR SINOPSIS & GENERAR CON IA */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <button
+                  type="button"
+                  id="btn-guardar-sinopsis"
+                  name="btn-guardar-sinopsis"
+                  onClick={handleGuardarSinopsis}
+                  disabled={guardandoSinopsis || !form.premisa.trim()}
+                  className={`py-3 px-4 rounded-xl font-titulo font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md disabled:opacity-50 disabled:cursor-not-allowed ${
+                    sinopsisGuardadaExito
+                      ? 'bg-[var(--mep-accent)] text-[var(--mep-accent-text)]'
+                      : 'bg-[var(--mep-surface)] hover:border-[var(--mep-accent)] border border-[var(--mep-border)] text-[var(--mep-text)]'
+                  }`}
+                >
+                  {guardandoSinopsis ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-rdc-text border-t-transparent rounded-full animate-spin" />
+                      <span>{t('script.savingToDb') || 'Guardando en BD...'}</span>
+                    </>
+                  ) : sinopsisGuardadaExito ? (
+                    <>
+                      <CheckCircle2 className="w-4 h-4 text-white" />
+                      <span>{t('script.synopsisSaved') || 'Sinopsis Guardada'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-4 h-4 text-rdc-accent" />
+                      <span>{t('script.saveSynopsis') || 'Guardar Sinopsis'}</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  id="btn-generar-sinopsis"
+                  name="btn-generar-sinopsis"
+                  onClick={handleGenerarSinopsis}
+                  disabled={estaGenerando || !form.premisa.trim()}
+                  className="py-3 px-4 bg-rdc-accent hover:bg-rdc-accent-hover text-white font-titulo font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {generandoSinopsis ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <span>{t('script.generatingSynopsisBtn') || 'Generando Sinopsis y Arcos...'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4" />
+                      <span>{aiMode === 'local' ? 'Generar Sinopsis y Arcos con Ollama (Qwen 3.5 / Gemma 4)' : (t('script.generateSynopsisBtn') || 'Generar Sinopsis y Arcos con IA')}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {telemetriaSinopsis && (
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[var(--mep-ai-border)] bg-[var(--mep-ai-bg)] text-[var(--mep-ai-text)] text-xs font-mono">
+                  <span>🎨 Motor:</span>
+                  <strong className="font-bold">{telemetriaSinopsis.model}</strong>
+                  <span>•</span>
+                  <span>{telemetriaSinopsis.provider}</span>
+                  <span>•</span>
+                  <span className="text-[var(--mep-accent)] font-bold">{telemetriaSinopsis.latency_ms}ms</span>
+                </div>
               )}
-            </div>
 
-            {/* Selector de Tono (100% Interactivo en todos los modos) */}
-            <div>
-              <label className="block text-rdc-text text-xs uppercase font-bold font-titulo mb-1.5">
-                {t('scriptGenerator.tone') || 'Tono'}
-              </label>
-              <select
-                name="tono"
-                value={form.tono}
-                onChange={handleTonoChange}
-                className="w-full bg-rdc-secondary border border-rdc-border rounded-xl px-3.5 py-2.5 text-rdc-text text-xs sm:text-sm font-medium focus:outline-none focus:border-rdc-accent transition-colors"
-              >
-                {TONOS_DISPONIBLES.map(tOption => (
-                  <option key={tOption} value={tOption}>{t(`script.tones.${tOption}`) || tOption}</option>
-                ))}
-              </select>
-            </div>
-
-            {/* Número de Capítulos Planificados */}
-            <div>
-              <label className="block text-rdc-text text-xs uppercase font-bold font-titulo mb-1.5">
-                {t('scriptGenerator.numChapters') || 'Capítulos Planificados'}
-              </label>
-              <input
-                type="number"
-                name="num_capitulos"
-                value={form.num_capitulos}
-                onChange={e => setForm(prev => ({ ...prev, num_capitulos: e.target.value }))}
-                min={1}
-                max={20}
-                className="w-full bg-rdc-secondary border border-rdc-border rounded-xl px-3.5 py-2.5 text-rdc-text text-xs sm:text-sm font-medium focus:outline-none focus:border-rdc-accent transition-colors"
-              />
-            </div>
-          </div>
-
-          {/* 2. CAJA DE IDEA RÁPIDA (FLASH IDEA GENERATOR) */}
-          <div className="bg-amber-500/10 border-2 border-amber-500/30 dark:border-amber-400/20 rounded-2xl p-4 sm:p-5 relative transition-all">
-            <div className="flex items-center justify-between gap-2 mb-2">
-              <div className="flex items-center gap-2">
-                <Lightbulb className="w-4 h-4 text-amber-500 animate-pulse" />
-                <span className="font-titulo font-bold text-xs uppercase tracking-wider text-amber-700 dark:text-amber-300">
-                  {t('script.flashIdeaTitle') || 'Caja de Idea Rápida (Flash Idea)'}
+              {/* Motor Activo */}
+              <div className="flex items-center justify-between text-[11px] text-rdc-muted font-titulo pt-1">
+                <span className="flex items-center gap-1.5">
+                  {aiMode === 'local' ? <Cpu className="w-3.5 h-3.5 text-purple-400" /> : <Cloud className="w-3.5 h-3.5 text-emerald-400" />}
+                  {t('script.activeEngine') || 'Motor Activo:'}{' '}
+                  <strong className={aiMode === 'local' ? 'text-purple-400' : 'text-emerald-400'}>
+                    {aiMode === 'local' ? 'Local AI: Ollama (Qwen 3.5 / Gemma 4) + ComfyUI Local' : 'Cloud Free (Secundario)'}
+                  </strong>
+                </span>
+                <span className="text-[10px] opacity-75 font-mono">
+                  {aiMode === 'local' ? '127.0.0.1:11434 + :8188' : 'Cloud API'}
                 </span>
               </div>
-              <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-700 dark:text-amber-300 font-semibold">
-                {t('script.instantSuggestion') || 'Sugerencia Instantánea'}
-              </span>
             </div>
 
-            <p className="text-rdc-text text-sm leading-relaxed italic my-2">
-              "{flashPremisa}"
-            </p>
-
-            <div className="flex items-center justify-end gap-2.5 mt-3 pt-2 border-t border-amber-500/20">
-              <button
-                type="button"
-                onClick={regenerarFlashPremisa}
-                className="px-3 py-1.5 bg-rdc-secondary hover:bg-rdc-card text-rdc-text text-xs font-titulo font-medium rounded-xl border border-rdc-border flex items-center gap-1.5 transition-colors cursor-pointer"
-                title={t('script.generateAnotherSuggestion') || 'Generar otra sugerencia rápida'}
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>{t('script.newIdea') || 'Nueva Idea'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={adoptarIdeaPremisa}
-                className={`px-3.5 py-1.5 text-xs font-titulo font-bold rounded-xl flex items-center gap-1.5 transition-all cursor-pointer shadow-sm ${
-                  flashPremisaAdoptada
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-amber-500 hover:bg-amber-600 text-slate-950'
-                }`}
-              >
-                {flashPremisaAdoptada ? (
-                  <>
-                    <Check className="w-3.5 h-3.5" />
-                    <span>{t('script.ideaAdopted') || '¡Idea Adoptada!'}</span>
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>{t('script.adoptIdea') || 'Adoptar Idea'}</span>
-                  </>
-                )}
-              </button>
-            </div>
           </div>
-
-          {/* 3. CAMPO EDITABLE: PREMISA INICIAL / SINOPSIS */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-rdc-text text-xs uppercase tracking-wider font-bold font-titulo flex items-center gap-1.5">
-                <BookOpen className="w-3.5 h-3.5 text-rdc-accent" />
-                {t('script.initialPremiseTitle') || 'Premisa Inicial / Sinopsis del Proyecto'}
-              </label>
-              <span className="text-[11px] text-rdc-muted font-mono">
-                {t('script.charactersCount', { count: form.premisa.length }) || `${form.premisa.length} caracteres`}
-              </span>
-            </div>
-
-            <textarea
-              name="premisa"
-              value={form.premisa}
-              onChange={e => setForm(prev => ({ ...prev, premisa: e.target.value }))}
-              rows={4}
-              placeholder={t('script.premisePlaceholder') || 'Describe el núcleo narrativo, el conflicto del protagonista y el objetivo principal de la obra... O adopta una idea sugerida arriba.'}
-              className="w-full bg-rdc-secondary/70 border-2 border-slate-900 dark:border-slate-700 rounded-xl
-                         p-3.5 text-rdc-text placeholder-rdc-muted text-sm leading-relaxed
-                         focus:outline-none focus:border-rdc-accent resize-none
-                         shadow-[2px_2px_0px_0px_rgba(0,0,0,0.15)] dark:shadow-none
-                         transition-colors duration-200"
-            />
-          </div>
-
-          {/* 4. BOTONES DE ACCIÓN: GUARDAR SINOPSIS & GENERAR CON IA */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
-            <button
-              type="button"
-              onClick={handleGuardarSinopsis}
-              disabled={guardandoSinopsis || !form.premisa.trim()}
-              className={`py-3 px-4 rounded-xl font-titulo font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md disabled:opacity-50 disabled:cursor-not-allowed ${
-                sinopsisGuardadaExito
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-rdc-secondary hover:bg-rdc-card border border-rdc-border text-rdc-text hover:border-rdc-accent'
-              }`}
-            >
-              {guardandoSinopsis ? (
-                <>
-                  <div className="w-4 h-4 border-2 border-rdc-text border-t-transparent rounded-full animate-spin" />
-                  <span>{t('script.savingToDb') || 'Guardando en BD...'}</span>
-                </>
-              ) : sinopsisGuardadaExito ? (
-                <>
-                  <CheckCircle2 className="w-4 h-4 text-white" />
-                  <span>{t('script.synopsisSaved') || '✅ Sinopsis Guardada'}</span>
-                </>
-              ) : (
-                <>
-                  <Save className="w-4 h-4 text-rdc-accent" />
-                  <span>{t('script.saveSynopsis') || 'Guardar Sinopsis'}</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleGenerarSinopsis}
-              disabled={estaGenerando || !form.premisa.trim()}
-              className="py-3 px-4 bg-rdc-accent hover:bg-rdc-accent-hover text-white font-titulo font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {generandoSinopsis ? (
-                <>
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  <span>Generando Sinopsis y Arcos...</span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-4 h-4" />
-                  <span>Generar Sinopsis y Arcos con Gemini</span>
-                </>
-              )}
-            </button>
-          </div>
-
-          {/* Motor Activo */}
-          <div className="flex items-center justify-between text-[11px] text-rdc-muted font-titulo pt-1">
-            <span className="flex items-center gap-1.5">
-              {aiMode === 'local' ? <Cpu className="w-3.5 h-3.5 text-purple-400" /> : <Cloud className="w-3.5 h-3.5 text-emerald-400" />}
-              Motor Activo:{' '}
-              <strong className={aiMode === 'local' ? 'text-purple-400' : 'text-emerald-400'}>
-                {aiMode === 'local' ? 'Qwen 2.5 Local (Ollama)' : 'Cloud Free (Gemini Flash / FreeLLMAPI)'}
-              </strong>
-            </span>
-            <span className="text-[10px] opacity-75 font-mono">
-              {aiMode === 'local' ? 'Local Port 11434' : 'Zero-Cost Cloud API'}
-            </span>
-          </div>
-
         </div>
       )}
 
@@ -1104,10 +1239,12 @@ export default function ScriptGenerator({
             
             {/* Selector Desplegable de Capítulos */}
             <div>
-              <label className="block text-rdc-text text-xs uppercase font-bold font-titulo mb-1.5">
+              <label htmlFor="select-capitulo-script" className="block text-rdc-text text-xs uppercase font-bold font-titulo mb-1.5">
                 {t('scriptGenerator.chapterNumber') || 'Capítulo Activo'}
               </label>
               <select
+                id="select-capitulo-script"
+                name="capitulo_activo"
                 value={capituloActivoNum}
                 onChange={e => handleSeleccionarCapitulo(e.target.value)}
                 className="w-full bg-rdc-secondary border border-rdc-border rounded-xl px-3.5 py-2.5 text-rdc-text text-xs sm:text-sm font-medium focus:outline-none focus:border-rdc-accent transition-colors"
@@ -1122,10 +1259,12 @@ export default function ScriptGenerator({
 
             {/* Título editable del capítulo */}
             <div className="md:col-span-2">
-              <label className="block text-rdc-text text-xs uppercase font-bold font-titulo mb-1.5">
-                Título del Capítulo {capituloActivoNum}
+              <label htmlFor="input-titulo-capitulo-script" className="block text-rdc-text text-xs uppercase font-bold font-titulo mb-1.5">
+                {t('script.chapterTitle') || 'Título del Capítulo'} {capituloActivoNum}
               </label>
               <input
+                id="input-titulo-capitulo-script"
+                name="titulo_capitulo"
                 type="text"
                 value={tituloCapitulo}
                 onChange={e => setTituloCapitulo(e.target.value)}
@@ -1148,35 +1287,62 @@ export default function ScriptGenerator({
             <div className="flex-shrink-0 flex items-center gap-2">
               <span className="text-[11px] font-titulo font-semibold px-2.5 py-1 rounded-lg bg-rdc-secondary border border-rdc-border text-rdc-accent">
                 {modoProyecto === 'legendario'
-                  ? `Estilo: ${estiloLegendarioInfo?.name || proyecto?.estilo_legendario || 'Legendario'}`
+                  ? t(`legendaryStyles.${estiloLegendarioInfo?.id || (proyecto?.estilo_legendario || '').replace('aleatorio_', '')}.name`, { defaultValue: estiloLegendarioInfo?.name || proyecto?.estilo_legendario || 'Legendario' })
                   : modoProyecto === 'aleatorio'
-                  ? `Estilo: ${estiloSorteado?.name || 'Aleatorio'}`
+                  ? t(`legendaryStyles.${estiloSorteado?.id}.name`, { defaultValue: estiloSorteado?.name || 'Aleatorio' })
                   : (t('script.ownSignature') || 'Firma Propia')}
               </span>
             </div>
           </div>
 
           {/* 2. CAJA DE IDEA RÁPIDA DE CAPÍTULO */}
-          <div className="bg-purple-500/10 border-2 border-purple-500/30 dark:border-purple-400/20 rounded-2xl p-4 sm:p-5 relative transition-all">
+          <div
+            className={`rounded-2xl p-4 sm:p-5 relative transition-all border ${
+              isDark
+                ? 'bg-[var(--mep-surface)] border-[var(--mep-border)] text-[var(--mep-text)]'
+                : 'bg-[#EDF2F4] border-[#C8D6DD] text-[#1F2421]'
+            }`}
+          >
             <div className="flex items-center justify-between gap-2 mb-2">
               <div className="flex items-center gap-2">
-                <Lightbulb className="w-4 h-4 text-purple-400 animate-pulse" />
-                <span className="font-titulo font-bold text-xs uppercase tracking-wider text-purple-700 dark:text-purple-300">
+                <Lightbulb
+                  className="w-4 h-4 animate-pulse"
+                  style={{ color: isDark ? 'var(--mep-accent)' : '#3A5A6B' }}
+                />
+                <span
+                  className="font-titulo font-bold text-xs uppercase tracking-wider"
+                  style={{ color: isDark ? 'var(--mep-accent)' : '#3A5A6B' }}
+                >
                   {t('script.chapterFlashIdeaTitle', { num: capituloActivoNum }) || `Idea Rápida para Capítulo ${capituloActivoNum}`}
                 </span>
               </div>
-              <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-700 dark:text-purple-300 font-semibold">
+              <span
+                className={`text-[10px] uppercase font-mono px-2 py-0.5 rounded-full font-semibold border ${
+                  isDark
+                    ? 'bg-[var(--mep-bg)] border-[var(--mep-border)] text-[var(--mep-text-muted)]'
+                    : 'bg-[#FCFBF8] border-[#C8D6DD] text-[#3A5A6B]'
+                }`}
+              >
                 {tagFlashCapitulo}
               </span>
             </div>
 
-            <p className="text-rdc-text text-sm leading-relaxed italic my-2">
+            <p
+              className="text-sm leading-relaxed italic my-2"
+              style={{ color: isDark ? 'var(--mep-text)' : '#1F2421' }}
+            >
               "{flashCapitulo}"
             </p>
 
-            <div className="flex items-center justify-end gap-2.5 mt-3 pt-2 border-t border-purple-500/20">
+            <div
+              className={`flex items-center justify-end gap-2.5 mt-3 pt-2 border-t ${
+                isDark ? 'border-[var(--mep-border)]' : 'border-[#C8D6DD]'
+              }`}
+            >
               <button
                 type="button"
+                id="btn-flash-capitulo-script"
+                name="btn-flash-capitulo"
                 onClick={() => regenerarFlashCapitulo(capituloActivoNum)}
                 className="px-3 py-1.5 bg-rdc-secondary hover:bg-rdc-card text-rdc-text text-xs font-titulo font-medium rounded-xl border border-rdc-border flex items-center gap-1.5 transition-colors cursor-pointer"
                 title={t('script.generateAnotherSuggestion') || 'Generar otra sugerencia rápida'}
@@ -1186,12 +1352,14 @@ export default function ScriptGenerator({
               </button>
               <button
                 type="button"
+                id="btn-adopt-capitulo-script"
+                name="btn-adopt-capitulo"
                 onClick={adoptarIdeaCapitulo}
-                className={`px-3.5 py-1.5 text-xs font-titulo font-bold rounded-xl flex items-center gap-1.5 transition-all cursor-pointer shadow-sm ${
-                  flashCapituloAdoptado
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-purple-600 hover:bg-purple-700 text-white'
-                }`}
+                className="px-3.5 py-1.5 text-xs font-titulo font-bold rounded-xl flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:brightness-105"
+                style={{
+                  backgroundColor: flashCapituloAdoptado ? '#1D5241' : 'var(--mep-accent)',
+                  color: flashCapituloAdoptado ? '#FFFFFF' : 'var(--mep-accent-text)',
+                }}
               >
                 {flashCapituloAdoptado ? (
                   <>
@@ -1211,7 +1379,7 @@ export default function ScriptGenerator({
           {/* 3. CAMPO EDITABLE: DESGLOSE Y ESCENAS DEL CAPÍTULO */}
           <div>
             <div className="flex items-center justify-between mb-2">
-              <label className="text-rdc-text text-xs uppercase tracking-wider font-bold font-titulo flex items-center gap-1.5">
+              <label htmlFor="textarea-guion-capitulo-script" className="text-rdc-text text-xs uppercase tracking-wider font-bold font-titulo flex items-center gap-1.5">
                 <Film className="w-3.5 h-3.5 text-rdc-accent" />
                 {t('script.chapterBreakdownTitle', { num: capituloActivoNum }) || `Desglose y Escenas del Capítulo ${capituloActivoNum}`}
               </label>
@@ -1221,6 +1389,8 @@ export default function ScriptGenerator({
             </div>
 
             <textarea
+              id="textarea-guion-capitulo-script"
+              name="guion_capitulo"
               value={guionCapituloTexto}
               onChange={e => setGuionCapituloTexto(e.target.value)}
               rows={4}
@@ -1237,34 +1407,38 @@ export default function ScriptGenerator({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
             <button
               type="button"
+              id="btn-guardar-capitulo"
+              name="btn-guardar-capitulo"
               onClick={handleGuardarCapitulo}
               disabled={guardandoCapitulo || !guionCapituloTexto.trim()}
               className={`py-3 px-4 rounded-xl font-titulo font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md disabled:opacity-50 disabled:cursor-not-allowed ${
                 capituloGuardadoExito
-                  ? 'bg-emerald-600 text-white'
-                  : 'bg-rdc-secondary hover:bg-rdc-card border border-rdc-border text-rdc-text hover:border-rdc-accent'
+                  ? 'bg-[var(--mep-accent)] text-[var(--mep-accent-text)]'
+                  : 'bg-[var(--mep-surface)] hover:border-[var(--mep-accent)] border border-[var(--mep-border)] text-[var(--mep-text)]'
               }`}
             >
               {guardandoCapitulo ? (
                 <>
                   <div className="w-4 h-4 border-2 border-rdc-text border-t-transparent rounded-full animate-spin" />
-                  <span>Guardando en BD...</span>
+                  <span>{t('script.savingToDb') || 'Guardando en BD...'}</span>
                 </>
               ) : capituloGuardadoExito ? (
                 <>
                   <CheckCircle2 className="w-4 h-4 text-white" />
-                  <span>✅ Guion Guardado en BD</span>
+                  <span>{t('script.chapterScriptSaved') || '✅ Guion Guardado en BD'}</span>
                 </>
               ) : (
                 <>
                   <Save className="w-4 h-4 text-rdc-accent" />
-                  <span>Guardar Guion del Capítulo</span>
+                  <span>{t('script.saveChapterScript') || 'Guardar Guion del Capítulo'}</span>
                 </>
               )}
             </button>
 
             <button
               type="button"
+              id="btn-generar-capitulo"
+              name="btn-generar-capitulo"
               onClick={handleGenerarCapitulo}
               disabled={estaGenerando || (!guionCapituloTexto.trim() && !form.premisa.trim())}
               className="py-3 px-4 bg-rdc-accent hover:bg-rdc-accent-hover text-white font-titulo font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
@@ -1272,28 +1446,39 @@ export default function ScriptGenerator({
               {generandoGuion ? (
                 <>
                   <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  <span>Generando Guion Técnico de Viñetas...</span>
+                  <span>{t('script.generatingChapterScriptBtn') || 'Generando Guion Técnico de Viñetas...'}</span>
                 </>
               ) : (
                 <>
                   <Sparkles className="w-4 h-4" />
-                  <span>Generar Guion de Capítulo con Gemini</span>
+                  <span>{aiMode === 'local' ? 'Generar Guion de Capítulo con Ollama (Qwen 3.5 / Gemma 4)' : (t('script.generateChapterScriptBtn') || 'Generar Guion de Capítulo con IA')}</span>
                 </>
               )}
             </button>
           </div>
 
+          {telemetriaCapitulo && (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-[var(--mep-ai-border)] bg-[var(--mep-ai-bg)] text-[var(--mep-ai-text)] text-xs font-mono">
+              <span>🎨 Motor:</span>
+              <strong className="font-bold">{telemetriaCapitulo.model}</strong>
+              <span>•</span>
+              <span>{telemetriaCapitulo.provider}</span>
+              <span>•</span>
+              <span className="text-[var(--mep-accent)] font-bold">{telemetriaCapitulo.latency_ms}ms</span>
+            </div>
+          )}
+
           {/* Motor Activo */}
           <div className="flex items-center justify-between text-[11px] text-rdc-muted font-titulo pt-1">
             <span className="flex items-center gap-1.5">
               {aiMode === 'local' ? <Cpu className="w-3.5 h-3.5 text-purple-400" /> : <Cloud className="w-3.5 h-3.5 text-emerald-400" />}
-              Motor Activo:{' '}
+              {t('script.activeEngine') || 'Motor Activo:'}{' '}
               <strong className={aiMode === 'local' ? 'text-purple-400' : 'text-emerald-400'}>
-                {aiMode === 'local' ? 'Qwen 2.5 Local (GPU)' : 'Cloud Free (Gemini Flash / FLUX.1)'}
+                {aiMode === 'local' ? 'Local AI: Ollama + ComfyUI' : 'Cloud Free (Secundario)'}
               </strong>
             </span>
             <span className="text-[10px] opacity-75 font-mono">
-              Capítulo Activo: {capituloActivoNum} / {form.num_capitulos}
+              {t('script.chapterNumber') || 'Capítulo Activo'}: {capituloActivoNum} / {form.num_capitulos}
             </span>
           </div>
 
@@ -1376,10 +1561,10 @@ export default function ScriptGenerator({
                               onChange={e => setFormEditPersonaje(prev => ({ ...prev, rol: e.target.value }))}
                               className="bg-rdc-secondary border border-rdc-border rounded-lg px-3 py-1.5 text-xs text-rdc-text focus:outline-none focus:border-rdc-accent"
                             >
-                              <option value="protagonista">Protagonista</option>
-                              <option value="antagonista">Antagonista</option>
-                              <option value="apoyo">Apoyo / Aliado</option>
-                              <option value="secundario">Secundario</option>
+                              <option value="protagonista">{t('script.roleProtagonist') || 'Protagonista'}</option>
+                              <option value="antagonista">{t('script.roleAntagonist') || 'Antagonista'}</option>
+                              <option value="apoyo">{t('script.roleSupport') || 'Apoyo / Aliado'}</option>
+                              <option value="secundario">{t('script.roleSecondary') || 'Secundario'}</option>
                             </select>
                           </div>
                           <textarea
@@ -1433,7 +1618,7 @@ export default function ScriptGenerator({
                                 type="button"
                                 onClick={() => aceptarPersonajeOficial(i, p)}
                                 disabled={cargandoGuardar}
-                                className="px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-titulo font-semibold flex items-center gap-1 shadow-xs transition-colors cursor-pointer"
+                                className="px-2.5 py-1.5 bg-[var(--mep-accent)] text-[var(--mep-accent-text)] hover:opacity-90 rounded-lg text-xs font-titulo font-semibold flex items-center gap-1 shadow-xs transition-opacity cursor-pointer"
                                 title="Agregar a la lista oficial de personajes"
                               >
                                 <UserPlus className="w-3.5 h-3.5" />
@@ -1493,8 +1678,8 @@ export default function ScriptGenerator({
                   disabled={creandoCapitulosEnBd || capitulosAceptadosExito}
                   className={`px-3 py-1.5 rounded-xl text-xs font-titulo font-semibold flex items-center gap-1.5 shadow-md transition-all cursor-pointer ${
                     capitulosAceptadosExito
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-rdc-accent hover:bg-rdc-accent-hover text-white'
+                      ? 'bg-[var(--mep-surface)] border border-[var(--mep-accent)] text-[var(--mep-accent)]'
+                      : 'bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)]'
                   }`}
                 >
                   <FolderPlus className="w-4 h-4" />
@@ -1632,9 +1817,9 @@ export default function ScriptGenerator({
                   {/* Selector Páginas del Capítulo */}
                   <div className="bg-rdc-card/80 border border-rdc-border rounded-xl p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <label className="text-xs uppercase font-bold text-rdc-text font-titulo flex items-center gap-1.5">
+                      <label htmlFor="input-wizard-paginas" className="text-xs uppercase font-bold text-rdc-text font-titulo flex items-center gap-1.5">
                         <Layers className="w-3.5 h-3.5 text-rdc-accent" />
-                        <span>Páginas del Capítulo</span>
+                        <span>{t('script.pagesPerChapter') || 'Páginas del Capítulo'}</span>
                       </label>
                       <span className="text-xs font-mono font-bold text-rdc-accent bg-rdc-secondary px-2.5 py-0.5 rounded-lg border border-rdc-border">
                         {wizardPaginas} Págs
@@ -1643,6 +1828,8 @@ export default function ScriptGenerator({
 
                     <div className="flex items-center gap-2">
                       <input
+                        id="input-wizard-paginas"
+                        name="wizard_paginas"
                         type="number"
                         min={1}
                         max={40}
@@ -1673,9 +1860,9 @@ export default function ScriptGenerator({
                   {/* Selector Viñetas por Página */}
                   <div className="bg-rdc-card/80 border border-rdc-border rounded-xl p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <label className="text-xs uppercase font-bold text-rdc-text font-titulo flex items-center gap-1.5">
+                      <label htmlFor="input-wizard-vinetas" className="text-xs uppercase font-bold text-rdc-text font-titulo flex items-center gap-1.5">
                         <Film className="w-3.5 h-3.5 text-rdc-accent" />
-                        <span>Viñetas promedio por Página</span>
+                        <span>{t('script.panelsPerAverage') || 'Viñetas promedio por Página'}</span>
                       </label>
                       <span className="text-xs font-mono font-bold text-purple-600 dark:text-purple-300 bg-rdc-secondary px-2.5 py-0.5 rounded-lg border border-rdc-border">
                         {wizardVinetasPorPagina} Viñetas
@@ -1684,6 +1871,8 @@ export default function ScriptGenerator({
 
                     <div className="flex items-center gap-2">
                       <input
+                        id="input-wizard-vinetas"
+                        name="wizard_vinetas"
                         type="number"
                         min={1}
                         max={10}
@@ -1700,8 +1889,8 @@ export default function ScriptGenerator({
                             onClick={() => setWizardVinetasPorPagina(n)}
                             className={`px-2.5 py-1 rounded-lg text-xs font-titulo font-semibold transition-all cursor-pointer ${
                               wizardVinetasPorPagina === n
-                                ? 'bg-purple-600 text-white shadow-xs'
-                                : 'bg-rdc-secondary hover:bg-rdc-card text-rdc-muted hover:text-rdc-text border border-rdc-border'
+                                ? 'bg-[var(--mep-accent)] text-[var(--mep-accent-text)] shadow-xs'
+                                : 'bg-[var(--mep-bg)] hover:border-[var(--mep-accent)] text-[var(--mep-text-muted)] hover:text-[var(--mep-text)] border border-[var(--mep-border)]'
                             }`}
                           >
                             {n} Viñetas
@@ -1741,17 +1930,21 @@ export default function ScriptGenerator({
                     ¿Prefieres que la IA genere el desglose completo automáticamente?
                   </p>
                   <p className="text-rdc-muted text-[11px] mt-0.5">
-                    Gemini estructurará las 20 páginas completas con planos, diálogos y ritmo narrativo.
+                    {aiMode === 'local'
+                      ? 'Ollama (Qwen 3.5 / Gemma 4) estructurará las 20 páginas completas con planos, diálogos y ritmo narrativo.'
+                      : 'La IA estructurará las 20 páginas completas con planos, diálogos y ritmo narrativo.'}
                   </p>
                 </div>
                 <button
                   type="button"
+                  id="btn-generar-capitulo-alt"
+                  name="btn-generar-capitulo-alt"
                   onClick={handleGenerarCapitulo}
                   disabled={estaGenerando || (!guionCapituloTexto.trim() && !form.premisa.trim())}
                   className="flex-shrink-0 px-4 py-2 bg-rdc-accent hover:bg-rdc-accent-hover text-white font-titulo font-bold text-xs rounded-xl flex items-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-50"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Generar con Gemini</span>
+                  <span>{aiMode === 'local' ? 'Generar con Ollama (Qwen 3.5 / Gemma 4)' : (t('script.generateWithGemini') || 'Generar con IA')}</span>
                 </button>
               </div>
 
@@ -1775,12 +1968,14 @@ export default function ScriptGenerator({
                 <div className="flex flex-wrap items-center gap-2 self-start">
                   <button
                     type="button"
+                    id="btn-limpiar-desglose"
+                    name="btn-limpiar-desglose"
                     onClick={handleLimpiarDesglose}
                     className="px-2.5 py-1 text-xs font-titulo font-medium rounded-lg bg-rdc-secondary hover:bg-rdc-card text-rdc-muted hover:text-rdc-error border border-rdc-border flex items-center gap-1.5 transition-colors cursor-pointer"
                     title="Reiniciar desglose técnico de este capítulo"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reiniciar Esqueleto</span>
+                    <span>{t('script.resetSkeleton') || 'Reiniciar Esqueleto'}</span>
                   </button>
 
                   <span className="text-emerald-400 text-xs bg-emerald-400/10 border border-emerald-400/30 px-3 py-1 rounded-full font-titulo flex items-center gap-1.5">
@@ -1798,18 +1993,26 @@ export default function ScriptGenerator({
                   </p>
                   <button
                     type="button"
-                    onClick={() => setEditandoSinopsisEpisodio(!editandoSinopsisEpisodio)}
+                    onClick={() => {
+                      if (!editandoSinopsisEpisodio && !(guionActivo.sinopsis || '').trim() && sinopsisEpisodioEfectiva) {
+                        actualizarGuionCapitulo(capituloActivoNum, prev => ({
+                          ...prev,
+                          sinopsis: sinopsisEpisodioEfectiva
+                        }))
+                      }
+                      setEditandoSinopsisEpisodio(!editandoSinopsisEpisodio)
+                    }}
                     className="px-2.5 py-1 text-xs font-titulo font-semibold rounded-lg bg-rdc-secondary hover:bg-rdc-card text-rdc-text border border-rdc-border flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     {editandoSinopsisEpisodio ? (
                       <>
                         <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Listo</span>
+                        <span>{t('script.done') || 'Listo'}</span>
                       </>
                     ) : (
                       <>
                         <Pencil className="w-3.5 h-3.5 text-rdc-accent" />
-                        <span>Editar</span>
+                        <span>{t('script.edit') || 'Editar'}</span>
                       </>
                     )}
                   </button>
@@ -1817,9 +2020,10 @@ export default function ScriptGenerator({
 
                 {editandoSinopsisEpisodio ? (
                   <textarea
-                    value={guionActivo.sinopsis || ''}
+                    value={guionActivo.sinopsis ?? sinopsisEpisodioEfectiva}
                     onChange={e => {
                       const val = e.target.value
+                      setGuionCapituloTexto(val)
                       actualizarGuionCapitulo(capituloActivoNum, prev => ({ ...prev, sinopsis: val }))
                     }}
                     rows={3}
@@ -1828,7 +2032,7 @@ export default function ScriptGenerator({
                   />
                 ) : (
                   <p className="text-rdc-text text-sm leading-relaxed whitespace-pre-line">
-                    {guionActivo.sinopsis || 'Sin sinopsis de episodio definida.'}
+                    {sinopsisEpisodioEfectiva || 'Sin sinopsis de episodio definida.'}
                   </p>
                 )}
               </div>
@@ -2104,10 +2308,10 @@ export default function ScriptGenerator({
               <button
                 type="button"
                 onClick={handleAnadirNuevaPagina}
-                className="w-full py-3 px-4 bg-rdc-secondary hover:bg-rdc-card text-rdc-text font-titulo font-semibold text-xs sm:text-sm rounded-xl border-2 border-dashed border-rdc-border hover:border-rdc-accent flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs"
+                className="w-full py-3 px-4 bg-[var(--mep-surface)] hover:border-[var(--mep-accent)] text-[var(--mep-text)] font-titulo font-semibold text-xs sm:text-sm rounded-xl border border-dashed border-[var(--mep-border)] flex items-center justify-center gap-2 transition-all cursor-pointer shadow-xs"
               >
-                <Plus className="w-4 h-4 text-rdc-accent" />
-                <span>➕ Añadir Nueva Página al Capítulo {capituloActivoNum} (Página {guionActivo.escenas.length + 1})</span>
+                <Plus className="w-4 h-4 text-[var(--mep-accent)]" />
+                <span>Añadir Nueva Página al Capítulo {capituloActivoNum} (Página {guionActivo.escenas.length + 1})</span>
               </button>
 
               {/* 3. BOTÓN GLOBAL AL PIE: GUARDAR CAMBIOS DEL DESGLOSE EN BD */}
@@ -2116,26 +2320,22 @@ export default function ScriptGenerator({
                   type="button"
                   onClick={handleGuardarDesgloseBD}
                   disabled={guardandoDesgloseBD}
-                  className={`w-full py-3.5 px-4 rounded-xl font-titulo font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-lg disabled:opacity-50 disabled:cursor-not-allowed ${
-                    desgloseGuardadoExito
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-emerald-700 hover:bg-emerald-800 text-white'
-                  }`}
+                  className="w-full py-3.5 px-4 rounded-xl bg-[var(--mep-accent)] text-[var(--mep-accent-text)] hover:opacity-90 font-titulo font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {guardandoDesgloseBD ? (
                     <>
-                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>Guardando Cambios del Desglose en BD...</span>
+                      <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                      <span>{t('script.savingBreakdown') || 'Guardando Cambios del Desglose en BD...'}</span>
                     </>
                   ) : desgloseGuardadoExito ? (
                     <>
-                      <CheckCircle2 className="w-4 h-4 text-white" />
-                      <span>✅ Cambios del Desglose Guardados en BD</span>
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Cambios del Desglose Guardados en BD</span>
                     </>
                   ) : (
                     <>
                       <Save className="w-4 h-4" />
-                      <span>💾 Guardar Cambios del Desglose en BD</span>
+                      <span>Guardar Cambios del Desglose en BD</span>
                     </>
                   )}
                 </button>

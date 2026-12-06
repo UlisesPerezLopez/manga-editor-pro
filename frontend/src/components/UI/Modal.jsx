@@ -19,18 +19,18 @@ export default function Modal({ abierto, onCerrar, titulo, children, ancho = "ma
       onClick={onCerrar}
     >
       <div
-        className={`relative w-full ${ancho} bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 bg-rdc-secondary border-rdc-border
+        className={`relative w-full ${ancho} bg-[var(--mep-surface)] text-[var(--mep-text)] border border-[var(--mep-border)]
                     rounded-2xl shadow-2xl max-h-[90vh] flex flex-col transition-colors duration-300 overflow-hidden animate-in zoom-in-95 duration-200`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header del modal */}
-        <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-slate-700 border-rdc-border transition-colors duration-300 flex-shrink-0">
-          <h3 className="font-titulo text-lg text-rdc-text font-semibold">{titulo}</h3>
+        <div className="flex items-center justify-between p-5 border-b border-[var(--mep-border)] transition-colors duration-300 flex-shrink-0">
+          <h3 className="font-titulo text-lg text-[var(--mep-text)] font-semibold">{titulo}</h3>
           <button
             onClick={onCerrar}
-            className="text-rdc-muted hover:text-rdc-text transition-colors text-lg
+            className="text-[var(--mep-text-muted)] hover:text-[var(--mep-text)] transition-colors text-lg
                        w-8 h-8 flex items-center justify-center rounded-xl
-                       hover:bg-rdc-card cursor-pointer"
+                       hover:bg-[var(--mep-bg)] cursor-pointer"
           >
             ✕
           </button>

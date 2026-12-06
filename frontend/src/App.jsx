@@ -1,8 +1,12 @@
 // App.jsx — Versión final Sprint 8
 // Rutas completas con LandingPage pública y rutas protegidas.
 
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import useAuthStore from './store/authStore'
+import { ThemeProvider } from './context/ThemeContext'
+import BackgroundSlideshow from './components/common/BackgroundSlideshow'
+import ThemeTokenEditor from './components/common/ThemeTokenEditor'
+import { ENABLE_THEME_EDITOR } from './config/features'
 import LandingPage    from './pages/LandingPage'
 import Login          from './pages/Login'
 import Register       from './pages/Register'
@@ -10,6 +14,8 @@ import Dashboard      from './pages/Dashboard'
 import NewProject     from './pages/NewProject'
 import ProjectStudio  from './pages/ProjectStudio'
 import Editor         from './pages/Editor'
+
+const RUTAS_CON_FONDO = ['/', '/login', '/register', '/new-project', '/nuevo-proyecto']
 
 function RutaPrivada({ children }) {
   const { token } = useAuthStore()
@@ -21,9 +27,13 @@ function RutaPublica({ children }) {
   return !token ? children : <Navigate to="/dashboard" replace />
 }
 
-function App() {
+function AppContent() {
+  const location = useLocation()
+  const mostrarFondo = RUTAS_CON_FONDO.includes(location.pathname)
+
   return (
-    <BrowserRouter>
+    <>
+      {mostrarFondo && <BackgroundSlideshow />}
       <Routes>
         {/* Landing pública — ruta raíz */}
         <Route path="/" element={<LandingPage />} />
@@ -55,7 +65,18 @@ function App() {
         {/* 404 → Landing */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </BrowserRouter>
+      {ENABLE_THEME_EDITOR && !location.pathname.startsWith('/editor') && <ThemeTokenEditor />}
+    </>
+  )
+}
+
+function App() {
+  return (
+    <ThemeProvider>
+      <BrowserRouter>
+        <AppContent />
+      </BrowserRouter>
+    </ThemeProvider>
   )
 }
 

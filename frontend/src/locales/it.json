@@ -14,14 +14,16 @@
     "editor": "Editor",
     "logout": "Esci",
     "newProject": "Nuovo progetto",
-    "back": "Indietro"
+    "back": "Indietro",
+    "theme": "Tema",
+    "language": "Lingua"
   },
   "landing": {
     "heroBadge": "🎌 Powered by Gemini 2.5 Flash + Flux AI",
     "heroTitle": "MEP",
     "heroSubtitle": "Manga Editor Pro",
     "heroDescription": "La suite definitiva per la creazione di manga e fumetti con intelligenza artificiale. Scrivi, disegna ed esporta la tua opera con una perfetta coerenza visiva in ogni vignetta.",
-    "getStarted": "Inizia gratis →",
+    "getStarted": "Inizia gratis",
     "haveAccount": "Ho già un account",
     "threeModesTitle": "Tre modalità per creare il tuo manga",
     "threeModesSubtitle": "Scegli la modalità più adatta alla tua visione artistica",
@@ -32,7 +34,7 @@
       },
       "legendary": {
         "title": "Leggendario",
-        "desc": "Scegli tra oltre 15 stili iconici e inizia a disegnare all'istante."
+        "desc": "Scegli tra 25 stili iconici e inizia a disegnare all'istante."
       },
       "random": {
         "title": "Casuale",
@@ -44,15 +46,15 @@
     "features": {
       "visualSignature": {
         "title": "Firma Visiva Unica",
-        "desc": "Carica 5-10 immagini di riferimento e l'IA estrarrà il DNA visivo del tuo stile. Ogni vignetta sembrerà disegnata dalla stessa mano."
+        "desc": "Carica 20+ immagini di riferimento per creare il tuo Stile/LoRA proprio. Ogni vignetta sembrerà disegnata dalla stessa mano."
       },
       "legendaryStyles": {
-        "title": "10+ Stili Leggendari",
+        "title": "25 Stili Leggendari",
         "desc": "Shonen, Shojo, Seinen, Cyberpunk, Franco-Belga e altri. Crea con un'estetica professionale in pochi secondi."
       },
       "aiWriter": {
         "title": "Sceneggiatore IA",
-        "desc": "Gemini 2.5 Flash genera sinossi, archi narrativi, struttura dei capitoli e lo storyboard dettagliato vignetta per vignetta."
+        "desc": "IA Locale (Ollama Qwen 3.5 / Gemma 4) o Cloud genera sinossi, archi narrativi, struttura dei capitoli e lo storyboard dettagliato vignetta per vignetta."
       },
       "consistentCharacters": {
         "title": "Personaggi Coerenti",
@@ -69,7 +71,7 @@
     },
     "ctaTitle": "Pronto a dare vita alle tue storie?",
     "ctaSubtitle": "Crea il tuo account gratuito e lancia il tuo primo progetto manga oggi stesso. Nessuna carta di credito richiesta.",
-    "ctaButton": "Crea account gratuito →",
+    "ctaButton": "Crea account gratuito",
     "footer": "Manga Editor Pro — Studio di Creazione Manga",
     "footerNote": "Creato con ❤️ e passione per il manga · v2.0.0"
   },
@@ -117,6 +119,7 @@
     "emptyDesc": "Crea il tuo primo progetto manga con l'IA",
     "noResultsTitle": "Nessun risultato",
     "noResultsDesc": "Prova a modificare i filtri di ricerca",
+    "createFirst": "Crea il mio primo progetto",
     "createFirstProject": "Crea il mio primo progetto",
     "projectCount": "{{count}} progetto/i",
     "inMode": "in modalità {{mode}}",
@@ -135,25 +138,75 @@
   },
   "newProject": {
     "title": "Nuovo Progetto",
-    "back": "← Indietro",
+    "back": "Indietro",
     "howToCreate": "Come desideri creare il tuo manga?",
     "subtitle": "Configura le impostazioni per il tuo nuovo progetto",
+    "customModeDesc": "Addestra il tuo LoRA con 20+ immagini o riutilizza i tuoi stili privati salvati.",
+    "legendaryModeDesc": "Crea nello stile visivo delle 25 grandi scuole di manga e fumetto della storia.",
+    "randomModeDesc": "Sorteggia uno stile unico tra le 25 Bibbie di Stile e bloccalo per la tua avventura.",
     "configTitle": "Configurazione del progetto",
     "projectName": "Nome del progetto *",
     "projectNamePlaceholder": "Il Mio Manga Epico",
     "readingFormat": "Senso di lettura",
-    "manga": "🇯🇵 Manga",
+    "manga": "Manga",
     "mangaDesc": "Destra → Sinistra",
-    "western": "🌍 Occidentale",
+    "western": "Occidentale",
     "westernDesc": "Sinistra → Destra",
     "legendaryStyle": "Stile leggendario *",
+    "selectStyleHint": "Fai clic su uno stile per selezionarlo",
     "customNote": "🎨 Dopo la creazione, potrai caricare immagini di riferimento per generare la tua Firma Visiva unica.",
     "randomNote": "🎲 Il sistema combinerà elementi stilistici casuali per un risultato sempre sorprendente e unico!",
     "createBtn": "Crea Progetto",
     "creatingTitle": "Creazione del progetto...",
     "creatingDesc": "Preparazione dello studio manga in corso",
     "errorRequiredName": "Il nome del progetto è obbligatorio",
-    "errorSelectLegendary": "Seleziona uno stile leggendario"
+    "errorSelectLegendary": "Seleziona uno stile leggendario",
+    "randomRoulette": {
+      "sectionTitle": "Roulette Stile Casuale (25 Bibbie di Stile)",
+      "shieldBadge": "Stile Misterioso",
+      "idleTitle": "Quale stile ti capiterà oggi?",
+      "idlePrompt": "Premi per scoprire il tuo stile casuale",
+      "rollBtn": "Lancia il Dado / Sorteggia Stile",
+      "spinning": "Estrazione stile...",
+      "selectedBadge": "Stile Selezionato",
+      "playAgainBtn": "Gioca di nuovo",
+      "errorMustRoll": "Lancia il dado per sorteggiare uno stile prima di creare il progetto"
+    },
+    "customStyle": {
+      "savedTitle": "I tuoi stili personalizzati salvati",
+      "availableSingular": "disponibile",
+      "availablePlural": "disponibili",
+      "loading": "Caricamento dei tuoi stili personalizzati...",
+      "noPreview": "Nessuna anteprima",
+      "datasetImages": "{{count}} immagini nel dataset",
+      "activeBadge": "Attivo",
+      "emptyState": "Non hai ancora registrato nessuno stile personalizzato. Crea il primo qui sotto.",
+      "createNewTitle": "Crea nuovo stile personalizzato / Dataset LoRA",
+      "createNewSubtitle": "Addestra un LoRA personalizzato con 20+ immagini per clonare il tuo tratto al 100%",
+      "guideTitle": "Guida alla qualità per l'addestramento LoRA e IP-Adapter",
+      "guideBullet1Label": "Quantità consigliata:",
+      "guideBullet1Text": "Carica tra 20 e 30 immagini ad alta risoluzione (PNG o JPEG).",
+      "guideBullet2Label": "Pulizia assoluta:",
+      "guideBullet2Text": "Senza filigrane, firme, testi, fumetti o vignette tagliate.",
+      "guideBullet3Label": "Varietà di inquadrature:",
+      "guideBullet3Text": "40% primi piani del volto, 30% piani medi/figura intera, 30% sfondi o ambienti.",
+      "guideBullet4Label": "Coerenza stilistica:",
+      "guideBullet4Text": "Mantieni la stessa palette cromatica, inchiostrazione ed estetica visiva per la massima fedeltà.",
+      "styleNameLabel": "Nome dello stile personalizzato",
+      "styleNamePlaceholder": "Es: Dark Fantasy Personale",
+      "datasetLabel": "Immagini di riferimento (Dataset)",
+      "recommendedImages": "immagini consigliate",
+      "dropzoneTitle": "Trascina qui le tue illustrazioni o fai clic per selezionare",
+      "dropzoneSubtitle": "File PNG, JPG o WEBP (puoi selezionarne più di uno alla volta)",
+      "filesReady": "{{count}} file pronti",
+      "clearFiles": "Rimuovi file",
+      "savingBtn": "Salvataggio ed elaborazione del dataset...",
+      "saveBtn": "Salva stile personalizzato",
+      "errorRequiredStyleName": "Inserisci un nome per il tuo stile personalizzato.",
+      "errorMinImages": "Devi allegare almeno 2 immagini di riferimento (minimo 20 consigliate).",
+      "saveSuccess": "Stile personalizzato \"{{name}}\" salvato correttamente.",
+      "saveError": "Errore durante il salvataggio dello stile personalizzato."
+    }
   },
   "projectStudio": {
     "tools": "Strumenti",
@@ -517,22 +570,32 @@
   },
   "theme": {
     "toggle": "Cambia tema",
-    "ghibli": "Modalità Giorno (Ghibli Meadow)",
-    "seiya": "Modalità Notte (Cosmos Seiya)",
-    "switchToGhibli": "Passa al Giorno (Ghibli)",
+    "atelier": "Modalità Giorno (Atelier)",
+    "ghibli": "Modalità Giorno (Atelier)",
+    "seiya": "Modalità Notte (Cosmos)",
+    "switchToAtelier": "Passa al Giorno (Atelier)",
+    "switchToGhibli": "Passa al Giorno (Atelier)",
     "switchToSeiya": "Passa alla Notte (Cosmos)"
   },
   "aiEngine": {
     "title": "Architettura Motore IA",
+    "modalSubtitle": "Scegli dove eseguire i modelli IA di testo e immagine.",
+    "modeLabel": "Motore IA Iniziale",
+    "changeAnytime": "Modificabile in qualsiasi momento",
     "cloudFree": "Cloud Gratuito",
     "cloudFreeDesc": "Inferenza cloud a costo zero (Gemini + Pollinations). Nessun requisito hardware.",
     "cloudFreeBadge": "☁️ Cloud Gratuito",
     "localGpu": "GPU Locale",
-    "localGpuDesc": "Inferenza privata sul tuo dispositivo con Ollama (Qwen 2.5) e ComfyUI (IP-Adapter).",
+    "localGpuDesc": "Inferenza privata sul tuo dispositivo con Ollama (Qwen 3.5 / Gemma 4) e ComfyUI (IP-Adapter).",
     "localGpuBadge": "🖥️ GPU Locale",
     "hardwareFree": "Nessun requisito hardware",
     "privateLocal": "100% privato e senza limiti",
     "status": "Stato connessione",
+    "active": "Attivo",
+    "serviceDiagnostics": "Diagnostica dei Servizi",
+    "check": "Controlla",
+    "operational": "Operativo",
+    "inactive": "Inattivo",
     "checking": "Verifica in corso...",
     "online": "Operativo",
     "offline": "Disconnesso",
@@ -546,7 +609,8 @@
     "generatingWith": "Generazione con",
     "renderingWith": "Rendering con",
     "registrationQuestion": "Come preferisci generare il tuo manga?",
-    "recommended": "Consigliato"
+    "recommended": "Consigliato",
+    "unlimitedLocal": "Privacy totale · Illimitato locale"
   },
   "reader": {
     "title": "Lettore Interattivo di Fumetti",
@@ -697,6 +761,7 @@
     "scriptWriter": "Sceneggiatore IA",
     "visualSignature": "Firma Visuale",
     "characters": "Personaggi",
+    "cover": "Copertina",
     "panelArtStudio": "Generatore di Vignette",
     "pageEditor": "Editor di Pagine",
     "analytics": "Analitica & Coinvolgimento",
@@ -731,7 +796,7 @@
     "initialPremiseTitle": "Premessa Iniziale / Sinossi del Progetto",
     "premisePlaceholder": "Descrivi il nucleo narrativo, il conflitto del protagonista e l'obiettivo principale della storia... Oppure adotta un'idea suggerita sopra.",
     "savingToDb": "Salvataggio nel DB...",
-    "synopsisSaved": "✅ Sinossi Salvata",
+    "synopsisSaved": "Sinossi Salvata",
     "saveSynopsis": "Salva Sinossi",
     "charactersCount": "{{count}} caratteri",
     "savedPremise": "Premessa Salvata del Progetto",
@@ -763,6 +828,149 @@
       "Deconstructivo / Misterio": "Decostruttivo / Mistero",
       "Intenso y frenético": "Intenso e frenetico",
       "Esperanzador y mágico": "Speranzoso e magico"
+    },
+    "generateSynopsisBtn": "Genera sinossi e archi con Gemini",
+    "generatingSynopsisBtn": "Generazione sinossi...",
+    "generateChapterScriptBtn": "Genera sceneggiatura capitolo con Gemini",
+    "generatingChapterScriptBtn": "Generazione sceneggiatura tecnica...",
+    "saveChapterScript": "Salva sceneggiatura capitolo",
+    "chapterScriptSaved": "✅ Sceneggiatura salvata nel DB",
+    "generatingIdea": "L'IA sta generando un'idea...",
+    "generateWithGemini": "Genera con Gemini",
+    "resetSkeleton": "Reimposta scheletro",
+    "done": "Fatto",
+    "edit": "Modifica",
+    "rhythm": "Ritmo:",
+    "addPanel": "Aggiungi vignetta",
+    "savingBreakdown": "Salvataggio suddivisione nel DB...",
+    "pagesPerChapter": "Pagine del capitolo",
+    "panelsPerAverage": "Vignette medie per pagina",
+    "activeEngine": "Motore attivo:",
+    "chapterNumber": "Capitolo attivo",
+    "chapterTitle": "Titolo del capitolo",
+    "roleProtagonist": "Protagonista",
+    "roleAntagonist": "Antagonista",
+    "roleSupport": "Supporto / Alleato",
+    "roleSecondary": "Secondario"
+  },
+  "legendaryStyles": {
+    "shonen_legendario": {
+      "name": "Shōnen Leggendario",
+      "subtitle": "Spirito marziale, superamento dei limiti ed energia cinetica"
+    },
+    "fantasia_oscura": {
+      "name": "Dark Fantasy",
+      "subtitle": "Tratteggio denso a pennino, crudeltà e destini tragici"
+    },
+    "cyberpunk_209X": {
+      "name": "Cyberpunk 209X",
+      "subtitle": "Cavi esposti, neon monocromatico e cibernetica"
+    },
+    "anime_pastoral": {
+      "name": "Natura Spirituale",
+      "subtitle": "Spiriti della foresta, dolce malinconia e flora rigogliosa"
+    },
+    "mecha_clasico": {
+      "name": "Mecha Classico",
+      "subtitle": "Blindature angolari, robot giganti e guerra tattica"
+    },
+    "gotico_vampirico": {
+      "name": "Gotico Vampirico",
+      "subtitle": "Chiaroscuro radicale, ombre pure e macabra eleganza"
+    },
+    "jidaigeki_samurai": {
+      "name": "Jidaigeki Samurai",
+      "subtitle": "Pennellate sumi-e, onore marziale e lame all'alba"
+    },
+    "shojo_mistico": {
+      "name": "Shōjo Mistico",
+      "subtitle": "Trasformazioni magiche, romanticismo etereo e scintillii"
+    },
+    "seinen_psicologico": {
+      "name": "Seinen Psicologico",
+      "subtitle": "Tensione mentale, inquadrature realistiche e sobrietà"
+    },
+    "cosmos_mitologico": {
+      "name": "Cosmo Mitologico",
+      "subtitle": "Armature sacre, costellazioni e miti eroici"
+    },
+    "belleza_melancolica": {
+      "name": "Bellezza Malinconica",
+      "subtitle": "Dettagli tessili minuziosi, luce crepuscolare e sentimento"
+    },
+    "isekai_fantasia": {
+      "name": "Isekai Fantasy",
+      "subtitle": "Gilde di avventurieri, magia arcana e dungeon"
+    },
+    "kodomo_aventura": {
+      "name": "Kodomo Avventura",
+      "subtitle": "Creature adorabili, umorismo affettuoso e ottimismo"
+    },
+    "mortadela_y_salchichon": {
+      "name": "Umorismo Slapstick",
+      "subtitle": "Travestimenti assurdi, dinamite e comicità frenetica"
+    },
+    "superperez": {
+      "name": "Supereroe Quotidiano",
+      "subtitle": "Satira d'ufficio, voli goffi e bizzarri criminali"
+    },
+    "el_capitan_rayo": {
+      "name": "Crociata Avventurosa",
+      "subtitle": "Cavalieri erranti, lealtà indefessa e rotte marittime"
+    },
+    "galos_y_druidas": {
+      "name": "Fumetto Franco-Gallico",
+      "subtitle": "Villaggi indomabili, pozioni magiche e grandi banchetti"
+    },
+    "franco_belga": {
+      "name": "Linea Chiara Classica",
+      "subtitle": "Tratto geometrico uniforme, rigore documentaristico e chiarezza"
+    },
+    "indie_underground": {
+      "name": "Graphic Novel Gritty",
+      "subtitle": "Tratto graffiante, esistenzialismo urbano e sguardo d'autore"
+    },
+    "hero_vintage_modern": {
+      "name": "Giustiziere Mutante",
+      "subtitle": "Scorci prospettici forzati, agilità e dilemmi morali"
+    },
+    "vigilante_nocturno": {
+      "name": "Vigilante Notturno",
+      "subtitle": "Doccioni sotto la pioggia, mente fredda e noir implacabile"
+    },
+    "reloj_del_juicio": {
+      "name": "Realismo Decostruttivo",
+      "subtitle": "Griglia rigida a 9 vignette, geopolitica e tempo infranto"
+    },
+    "heroe_miltru": {
+      "name": "Forza Devastante",
+      "subtitle": "Linee ultra-pulite, violenza cinetica e tensione drammatica"
+    },
+    "barabaros": {
+      "name": "Sword & Sorcery Barbarica",
+      "subtitle": "Furia primordiale, anatomia erculea e antiche rovine"
+    },
+    "us_vintage": {
+      "name": "Vintage Golden Age",
+      "subtitle": "Puntini Ben-Day evidenti, retini rétro ed energia pop"
     }
+  },
+  "styleSelector": {
+    "all": "Tutti",
+    "manga": "Manga",
+    "european": "Europeo",
+    "american": "Americano",
+    "selected": "Selezionato"
+  },
+  "readingFormat": {
+    "manga": "Manga",
+    "mangaDesc": "Destra → Sinistra",
+    "western": "Occidentale",
+    "westernDesc": "Sinistra → Destra",
+    "rightToLeft": "Destra → Sinistra",
+    "leftToRight": "Sinistra → Destra"
+  },
+  "common": {
+    "done": "Fatto"
   }
 }

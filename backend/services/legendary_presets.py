@@ -15,9 +15,9 @@ LEGENDARY_PRESETS = {
             "Diálogos viscerales, directos, con gritos de convicción y remates de alto impacto emocional."
         ),
         "prompt_imagen": (
-            "manga artstyle, dynamic action shonen panel, bold energetic ink lines, speed lines, "
-            "screentone shading, high contrast black and white inks, intense facial expressions, "
-            "kinetic impact frame, Japanese graphic novel masterpiece"
+            "manga artstyle, dynamic action shonen comic art, bold energetic G-pen ink lines, speed lines, "
+            "screentone shading, high contrast black and white inks, kinetic impact framing, "
+            "Japanese graphic novel masterpiece"
         )
     },
     "fantasia_oscura": {
@@ -31,8 +31,8 @@ LEGENDARY_PRESETS = {
             "el dolor, la ambición desmedida y la pérdida de la humanidad."
         ),
         "prompt_imagen": (
-            "dark fantasy manga style, intricate cross-hatching, heavy black ink shadows, gritty medieval textures, "
-            "grim atmospheric lighting, visceral detailed lineart, masterfully inked panels, gothic masterpiece"
+            "dark fantasy manga style, intricate cross-hatching, heavy black ink shadows, gritty textured linework, "
+            "grim atmospheric chiaroscuro lighting, visceral detailed lineart, gothic graphic novel art"
         )
     },
     "cyberpunk_209X": {
@@ -45,8 +45,8 @@ LEGENDARY_PRESETS = {
             "omnipresentes, soledad urbana y mejoras sintéticas. Lenguaje técnico, argot marginal y conversaciones existenciales."
         ),
         "prompt_imagen": (
-            "cyberpunk manga aesthetic, 90s anime linework, ultra-detailed mechanical cables, cybernetic augmentations, "
-            "harsh architectural cityscapes, solid ink blacks with halftone dot screens, mechanical sci-fi masterpiece"
+            "cyberpunk manga aesthetic, 90s anime technical linework, dense mechanical ink textures, "
+            "solid ink blacks with halftone dot screens, desaturated industrial palette with neon accents, sci-fi comic art"
         )
     },
     "anime_pastoral": {
@@ -59,8 +59,8 @@ LEGENDARY_PRESETS = {
             "protagonistas empáticos, determinación pacífica y asombro infantil. Diálogos sensibles, sutiles y evocadores."
         ),
         "prompt_imagen": (
-            "hand-drawn pastoral anime style, organic clean ink outlines, painterly background feeling, lush greenery textures, "
-            "whimsical spirit creatures, soft clean comic lines, atmospheric pastoral visual feeling"
+            "hand-drawn pastoral anime style, organic clean ink outlines, painterly gouache shading, "
+            "warm natural color palette, soft clean comic lines, sunlit atmospheric cel illustration"
         )
     },
     "mecha_clasico": {
@@ -73,8 +73,8 @@ LEGENDARY_PRESETS = {
             "militares estrictas y advertencias contra la tecnología descontrolada. Diálogos estratégicos y códigos tácticos."
         ),
         "prompt_imagen": (
-            "retro mecha manga style, angular giant robot plating, hydraulic joints, forced dynamic isometric perspective, "
-            "bold industrial inking, metallic sheen lineart, classic anime mechanical design"
+            "retro mecha manga style, sharp angular industrial inking, bold geometric contour lines, "
+            "metallic specular highlights, flat high-impact shading, classic anime technical art"
         )
     },
     "gotico_vampirico": {
@@ -87,8 +87,8 @@ LEGENDARY_PRESETS = {
             "ancestrales y solemnidad teatral. Monólogos mordaces, sarcasmo refinado y sentencias de muerte poéticas."
         ),
         "prompt_imagen": (
-            "high-contrast gothic manga inking, pure solid pitch-black shadows, extreme sharp silhouettes, Victorian collar details, "
-            "stylized sinister eyes, radical noir balance, occult graphic novel panel"
+            "high-contrast gothic manga inking, pure solid pitch-black shadows, razor-sharp jagged silhouettes, "
+            "aggressive brushwork, radical noir chiaroscuro balance, occult graphic novel art"
         )
     },
     "jidaigeki_samurai": {
@@ -101,8 +101,8 @@ LEGENDARY_PRESETS = {
             "lealtad quebrantada y filosofía zen. Frases breves, silencios significativos y máxima tensión antes del desenfunde."
         ),
         "prompt_imagen": (
-            "jidaigeki samurai comic style, traditional sumi-e ink splatter strokes, dynamic katana cut arcs, bamboo forest atmosphere, "
-            "delicate brushwork, historical Edo period manga art"
+            "jidaigeki historical comic style, traditional sumi-e ink splatter strokes, delicate dry brushwork, "
+            "soft ink wash shading, earthy parchment tones, Edo period manga art"
         )
     },
     "shojo_mistico": {
@@ -115,8 +115,8 @@ LEGENDARY_PRESETS = {
             "y elegancia etérea. Diálogos poéticos, confesiones emotivas y exaltación de la bondad intrínseca."
         ),
         "prompt_imagen": (
-            "classic shojo manga aesthetic, slender graceful silhouettes, celestial stars and floating rose petals, "
-            "luminous crystal reflections, ornate fine ink linework, large expressive starry eyes"
+            "classic shojo manga aesthetic, ornate fine ink linework, soft decorative screentones, "
+            "pastel luminous color palette, dreamy light gradients, delicate graphic illustration"
         )
     },
     "seinen_psicologico": {
@@ -129,8 +129,8 @@ LEGENDARY_PRESETS = {
             "y deducción fría. Monólogos internos minuciosos analizando cada movimiento del oponente."
         ),
         "prompt_imagen": (
-            "cinematic seinen manga panels, realistic facial proportions, intense psychological gazes, meticulous hatching, "
-            "dramatic interrogation room lighting, fine technical pen precision"
+            "cinematic seinen manga art style, meticulous fine technical pen hatching, realistic shading precision, "
+            "dramatic chiaroscuro lighting, muted sober color tones, graphic novel realism"
         )
     },
     "cosmos_mitologico": {
@@ -143,8 +143,8 @@ LEGENDARY_PRESETS = {
             "combates basados en cosmos estelares y resistencia heroica ante el sufrimiento físico."
         ),
         "prompt_imagen": (
-            "mythological anime warrior style, reflective ornate metallic armor plating, constellation star map auras, "
-            "angular dynamic heroic poses, retro 80s heroic linework aesthetic"
+            "retro 80s mythological anime art style, sharp angular heroic linework, luminous metallic highlights, "
+            "starry cosmic shading accents, vibrant classic cel coloring"
         )
     },
     "belleza_melancolica": {
@@ -157,8 +157,8 @@ LEGENDARY_PRESETS = {
             "emocional y empatía hacia los incomprendidos. Diálogos ceremoniosos y educados."
         ),
         "prompt_imagen": (
-            "ultra-detailed Kyoto studio inspired artstyle, exquisite fabric folds, delicate hair strands, warm ambient lighting, "
-            "shallow depth of field, tender emotional expressions, masterpiece linework"
+            "ultra-detailed lyrical anime artstyle, delicate precision linework, fine fabric fold shading, "
+            "warm golden ambient lighting, shallow depth of field, painterly cinematic cel illustration"
         )
     },
     "isekai_fantasia": {
@@ -171,8 +171,8 @@ LEGENDARY_PRESETS = {
             "vida cotidiana en tabernas y viajes a mazmorras inexploradas. Balance entre humor ligero y táctica."
         ),
         "prompt_imagen": (
-            "modern fantasy light novel manga style, crisp clean digital lines, glowing magic summoning runes, "
-            "charming medieval fantasy equipment, vibrant screentones, contemporary anime art"
+            "modern fantasy light novel manga style, crisp clean digital linework, vibrant soft screentones, "
+            "clean cel shading, refreshing fantasy color palette, contemporary anime illustration"
         )
     },
     "kodomo_aventura": {
@@ -185,8 +185,8 @@ LEGENDARY_PRESETS = {
             "habilidades singulares, travesuras y resolución pacífica de conflictos. Diálogos cómicos y enérgicos."
         ),
         "prompt_imagen": (
-            "kodomo manga style, rounded adorable shapes, thick cheerful cartoon outlines, expressive bouncy anatomy, "
-            "whimsical creature companion, bright flat textures, clean readable panels"
+            "kodomo manga art style, rounded friendly ink shapes, thick cheerful cartoon outlines, "
+            "bright flat primary colors, crisp minimal cel shading, clean readable comic art"
         )
     },
     "mortadela_y_salchichon": {
@@ -199,9 +199,8 @@ LEGENDARY_PRESETS = {
             "torpes y directores coléricos. Insultos castizos tradicionales, explicaciones ridículas y huidas finales."
         ),
         "prompt_imagen": (
-            "classic Spanish caricature comic style, Escuela Bruguera aesthetic, Francisco Ibáñez cartoon art, "
-            "thick expressive black ink contours, clean flat primary colors, humorous dynamic cartoon character, "
-            "lively comic panel composition, traditional European comic coloring"
+            "classic Spanish caricature comic style, thick expressive black ink contours, clean flat primary colors, "
+            "minimalist solid shadows, lively comic panel composition, traditional European comic coloring"
         )
     },
     "superperez": {
@@ -214,8 +213,8 @@ LEGENDARY_PRESETS = {
             "amenazas interplanetarias entre sorbos de café. Pragmatismo frente a discursos grandilocuentes."
         ),
         "prompt_imagen": (
-            "expressive satirical comic art, lively curving ink stroke, slouching heroic posture with oversized flowing cape, "
-            "bustling detailed city backdrop, cartoonish charm, vintage European comic printing"
+            "expressive satirical European comic art, lively curving brush ink strokes, clean comic hatching, "
+            "vibrant flat print colors, vintage Spanish comic album aesthetic"
         )
     },
     "el_capitan_rayo": {
@@ -228,8 +227,8 @@ LEGENDARY_PRESETS = {
             "inquebrantable en combate y travesías marítimas. Prosa noble, lemas de honor y valor frente al peligro."
         ),
         "prompt_imagen": (
-            "classic mid-century European adventure comic, detailed pen and ink hatching, muscular chivalric knights, heraldic shields, "
-            "dramatic broadsword fencing clashes, historic castle backgrounds, realistic pulp lineart"
+            "classic mid-century European adventure comic art, detailed dip-pen and ink cross-hatching, "
+            "dramatic chiaroscuro shadows, vintage earthy album colors, realistic pulp lineart"
         )
     },
     "galos_y_druidas": {
@@ -242,8 +241,8 @@ LEGENDARY_PRESETS = {
             "fuerza prodigiosa para desbaratar legiones enteras. Juegos de palabras satíricos y festejos comunitarios."
         ),
         "prompt_imagen": (
-            "classic Franco-Belgian master comic art, bouncy expressive caricatures, historical Celtic iron helmets, "
-            "magnificent ink line weight variations, rich lively crowd scenes, clean gouache coloring"
+            "classic Franco-Belgian comic art style, energetic brush line weight variations, "
+            "vibrant clean gouache coloring, expressive European album linework, rich warm palette"
         )
     },
     "franco_belga": {
@@ -256,8 +255,8 @@ LEGENDARY_PRESETS = {
             "periodismo comprometido y sobriedad. Diálogos meticulosos, cultos y medidos."
         ),
         "prompt_imagen": (
-            "pure Ligne Claire comic style, uniform black line weight without shading or gradients, architectural geometric precision, "
-            "perfect flat colors, realistic vehicles and environments, vintage European album aesthetic"
+            "pure Ligne Claire comic style, uniform black monoline weight without shading or gradients, "
+            "crisp geometric precision, clean flat matte colors, vintage European album aesthetic"
         )
     },
     "indie_underground": {
@@ -270,8 +269,8 @@ LEGENDARY_PRESETS = {
             "crisis vocacionales y reflexiones poéticas cotidianas. Diálogos coloquiales y honestidad descarnada."
         ),
         "prompt_imagen": (
-            "gritty indie graphic novel art, scratchy unrefined dip-pen hatching, heavy ink bleed textures, raw expressive brushwork, "
-            "moody underground comic feeling, matte off-white paper tone"
+            "gritty indie graphic novel art, scratchy unrefined dip-pen hatching, heavy ink bleed textures, "
+            "raw expressive brushwork, muted newsprint tones, matte off-white paper texture"
         )
     },
     "hero_vintage_modern": {
@@ -284,8 +283,8 @@ LEGENDARY_PRESETS = {
             "luchando por una sociedad que no los comprende. Monólogos dinámicos en combate y dramatismo ético."
         ),
         "prompt_imagen": (
-            "classic American bronze-age comic book art, dynamic foreshortening, detailed muscle anatomy, dramatic cross-hatch shading, "
-            "striking primary colored spandex, webbed and armored textures, energetic superhero composition"
+            "classic American bronze-age comic book art, dynamic brush linework, dramatic cross-hatch shading, "
+            "bold ink black shadows, striking primary comic colors, energetic graphic composition"
         )
     },
     "vigilante_nocturno": {
@@ -298,8 +297,8 @@ LEGENDARY_PRESETS = {
             "con patologías psiquiátricas complejas y dolor interior. Prosa seca y análisis criminal meticuloso."
         ),
         "prompt_imagen": (
-            "noir superhero comic art, deep pitch black ink shadows, jagged cowl silhouettes against rain, architectural gothic spires, "
-            "high-contrast moody cityscapes, classic graphic novel noir masterpiece"
+            "noir graphic novel comic art, deep pitch black ink shadows, harsh chiaroscuro negative-space lighting, "
+            "gritty textured brushwork, cold moody slate palette, classic noir comic aesthetic"
         )
     },
     "reloj_del_juicio": {
@@ -312,8 +311,8 @@ LEGENDARY_PRESETS = {
             "enmascaradas con taras morales, nihilismo o pragmatismo homicida. Citas literarias y diarios personales."
         ),
         "prompt_imagen": (
-            "sober realistic comic book art, strict balanced panel composition, calculated precise inking, unexaggerated human anatomy, "
-            "subdued realistic colors, graphic novel narrative masterpiece"
+            "sober realistic comic book art, calculated precise monoline inking, subtle vintage mechanical screentone, "
+            "subdued realistic secondary colors, grounded graphic novel aesthetic"
         )
     },
     "heroe_miltru": {
@@ -326,8 +325,8 @@ LEGENDARY_PRESETS = {
             "conflictos filiales traumáticos e invasiones cósmicas despiadadas. Diálogos modernos y directos."
         ),
         "prompt_imagen": (
-            "modern dynamic superhero comic style, ultra-clean bold contour lines, vibrant flat color fills, "
-            "explosive kinetic shockwaves, pristine line precision with visceral combat power"
+            "modern dynamic comic book style, ultra-clean bold contour lines, vibrant flat color fills, "
+            "sharp two-tone cel shading, pristine graphic line precision"
         )
     },
     "barabaros": {
@@ -340,8 +339,8 @@ LEGENDARY_PRESETS = {
             "frente a la decadencia de imperios corrompidos. Prosa pulp rítmica, juramentos primitivos y combate salvaje."
         ),
         "prompt_imagen": (
-            "epic 70s sword and sorcery fantasy comic art, heavy ink brushwork, raw leather and fur textures, "
-            "towering ancient ruined temples, muscular brutal combat stance, heroic fantasy linework"
+            "classic 1970s sword and sorcery comic art, heavy expressive brush inking, dense directional cross-hatching, "
+            "earthy pulp color palette, dramatic chiaroscuro, heroic fantasy linework"
         )
     },
     "us_vintage": {
@@ -355,7 +354,7 @@ LEGENDARY_PRESETS = {
         ),
         "prompt_imagen": (
             "vintage 1960s pop comic book style, visible Ben-Day halftone dot printing pattern, bold flat primary inks, "
-            "aged pulp paper background texture, dynamic cosmic krackle effects, retro classic comic cover"
+            "heavy blocky shadows, aged pulp paper texture, retro classic comic aesthetic"
         )
     }
 }

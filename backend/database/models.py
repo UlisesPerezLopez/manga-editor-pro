@@ -21,7 +21,7 @@ class Usuario(Base):
     hashed_password = Column(String(200), nullable=False)
     nombre_artistico = Column(String(100), nullable=True)
     avatar_url = Column(Text, nullable=True)  # URL o data:image SVG/PNG del avatar
-    ai_mode = Column(String(30), default="cloud_free", nullable=False)  # 'cloud_free' o 'local'
+    ai_mode = Column(String(30), default="local", nullable=False)  # 'local' (Local-First) o 'cloud_free'
     activo = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -65,6 +65,7 @@ class Proyecto(Base):
     genero = Column(String(50), nullable=True)
     tono = Column(String(50), nullable=True)
     num_capitulos = Column(Integer, default=5, nullable=True)
+    guion_json = Column(JSON, nullable=True)
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True),

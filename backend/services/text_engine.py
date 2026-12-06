@@ -18,25 +18,31 @@ env_path = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(dotenv_path=env_path)
 load_dotenv()
 
-# Configuración de endpoints y modelos
+# Configuración de endpoints y modelos (Local-First con Ollama)
 OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
-OLLAMA_MODEL_TEXT = os.getenv("OLLAMA_MODEL_TEXT", "qwen2.5:7b")
+OLLAMA_MODEL_PRIMARY = os.getenv("OLLAMA_MODEL_PRIMARY", "qwen3:14b")
+OLLAMA_MODEL_SECONDARY = os.getenv("OLLAMA_MODEL_SECONDARY", "gemma3:12b")
+OLLAMA_MODEL_FAST = os.getenv("OLLAMA_MODEL_FAST", "phi4-mini:latest")
+OLLAMA_MODEL_TEXT = OLLAMA_MODEL_PRIMARY
 POLLINATIONS_TEXT_URL = os.getenv("POLLINATIONS_TEXT_URL", "https://text.pollinations.ai").rstrip("/")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 
 
 def _limpiar_json(texto: str) -> str:
-    """Extrae y normaliza bloques JSON dentro de respuestas de modelos."""
+    """Elimina etiquetas <think>...</think> y extrae/normaliza bloques JSON dentro de respuestas de modelos."""
     if not texto:
         return "{}"
-    
+
+    # Limpieza obligatoria de bloques de razonamiento (<think>...</think>)
+    texto = re.sub(r'<think>.*?</think>', '', texto, flags=re.DOTALL).strip()
+
     # Buscar bloque delimitado por ```json ... ```
     match = re.search(r'```(?:json)?\s*([\s\S]*?)\s*```', texto, re.IGNORECASE)
     if match:
         texto = match.group(1)
 
     texto = texto.strip()
-    
+
     # Si contiene llaves JSON, extraer el contenido entre la primera { y la última }
     inicio = texto.find('{')
     fin = texto.rfind('}')
@@ -65,65 +71,108 @@ def _generar_sinopsis_fallback(
     genero_lower = (genero or "").lower()
     if any(k in genero_lower for k in ["aventura", "fantasía", "fantasia"]):
         prota_nombre = "Kael"
-        prota_desc = "Joven de mirada decidida, cabello castaño despeinado y capa de viaje desgastada."
+        prota_desc = "Joven de complexión atlética, mirada decidida, cabello castaño despeinado y una cicatriz fina en la ceja."
+        prota_vest = "Capa de viaje desgastada color tierra, peto de cuero reforzado, botas altas y espada corta al cinto."
         antag_nombre = "Lord Vesper"
-        antag_desc = "Figura imponente envuelta en túnica oscura con un emblema solar resquebrajado."
+        antag_desc = "Hombre alto de rostro severo, piel cenicienta, ojos grises penetrantes y barba recortada."
+        antag_vest = "Túnica negra ceremonial con hombreras de acero oscuro y un emblema solar resquebrajado en el pecho."
         apoyo_nombre = "Lina"
-        apoyo_desc = "Hechicera ágil de ojos ámbar, equipada con grimorios y dagas rúnicas."
+        apoyo_desc = "Mujer ágil de ojos ámbar, rostro expresivo y larga trenza oscura recogida sobre el hombro."
+        apoyo_vest = "Abrigo ligero de viajera con correas de cuero, grimorio encuadernado y dos dagas rúnicas en la cintura."
     elif any(k in genero_lower for k in ["ciencia", "sci-fi", "cyber", "meca"]):
         prota_nombre = "Ren 07"
-        prota_desc = "Piloto cibernético con interfaz neural visible en la sien y chaqueta táctica iluminada."
+        prota_desc = "Joven piloto de rasgos afilados, cabello negro corto e interfaz neural metálica visible en la sien."
+        prota_vest = "Chaqueta táctica ignífuga con ribetes luminosos, guantes de pilotaje y arnés de comunicaciones."
         antag_nombre = "Dr. Valok"
-        antag_desc = "Director corporativo con prótesis biomecánicas avanzadas y expresión fría."
+        antag_desc = "Directivo veterano de expresión fría, mirada calculadora y prótesis biomecánica en el brazo izquierdo."
+        antag_vest = "Abrigo corporativo impecable de cuello alto, lentes técnicos y bastón con núcleo de energía."
         apoyo_nombre = "Aria"
-        apoyo_desc = "Hacker rebelde con visor holográfico y dron de soporte táctico."
+        apoyo_desc = "Chica delgada de mirada viva, cabello corto teñido en tonos cian y pecas suaves."
+        apoyo_vest = "Visor holográfico plegable, chaleco técnico multibolsillo y consola portátil conectada a un dron."
     elif any(k in genero_lower for k in ["terror", "misterio", "thriller", "suspense"]):
         prota_nombre = "Lucas Gray"
-        prota_desc = "Investigador perspicaz con gabardina oscura, ojos cansados y cuaderno de notas siempre a mano."
+        prota_desc = "Investigador de expresión cansada, ojeras marcadas, cabello revuelto y mirada perspicaz."
+        prota_vest = "Gabardina oscura desgastada, camisa arrugada, zapatos de cuero y libreta de cuero en el bolsillo."
         antag_nombre = "La Sombra del Vacío"
-        antag_desc = "Entidad espectral de ojos incandescentes que distorsiona la realidad a su paso."
+        antag_desc = "Figura alargada de facciones difuminadas y ojos incandescentes que perturban la luz a su alrededor."
+        antag_vest = "Manto desgarrado de bruma oscura que envuelve toda su silueta con cadenas oxidadas."
         apoyo_nombre = "Dra. Elena Vance"
-        apoyo_desc = "Archivera y ocultista con gafas redondas y amuleto protector antiguo."
+        apoyo_desc = "Mujer serena de mediana edad, cabello recogido en un moño pulcro y mirada atenta."
+        apoyo_vest = "Gafas redondas de montura fina, abrigo de lana sobrio y un amuleto antiguo colgado al cuello."
     elif any(k in genero_lower for k in ["romance", "drama", "recuentos"]):
         prota_nombre = "Haru"
-        prota_desc = "Estudiante creativo y reservado de expresión amable y cuaderno de dibujo."
+        prota_desc = "Estudiante creativo y reservado de expresión amable, cabello castaño suave y ojos cálidos."
+        prota_vest = "Suéter holgado de punto, camisa blanca debajo, mochila de lona y cuaderno de dibujo bajo el brazo."
         antag_nombre = "Kenji"
-        antag_desc = "Rival carismático y competitivo, siempre seguro de sí mismo."
+        antag_desc = "Joven alto y carismático de sonrisa confiada, postura erguida y mirada competitiva."
+        antag_vest = "Chaqueta impecable de corte moderno, reloj clásico y bufanda cuidadosamente anudada."
         apoyo_nombre = "Aoi"
-        apoyo_desc = "Amiga leal y entusiasta, con sonrisa radiante y energía contagiosa."
+        apoyo_desc = "Amiga leal de sonrisa radiante, ojos expresivos y cabello ondulado a la altura de los hombros."
+        apoyo_vest = "Cárdigan colorido sobre blusa sencilla, falda cómoda y bolso cruzado lleno de pines."
     else:
         prota_nombre = "Shin"
-        prota_desc = "Guerrero disciplinado de cabello negro azabache y mirada profunda."
+        prota_desc = "Guerrero disciplinado de complexión firme, cabello negro azabache y mirada serena."
+        prota_vest = "Armadura ligera de placas oscuras, brazales de cuero y capa corta rasgada por el viento."
         antag_nombre = "Kurogane"
-        antag_desc = "Némesis formidable con armadura de combate imponente."
+        antag_desc = "Némesis imponente de mandíbula dura, cicatriz cruzada en la mejilla y expresión implacable."
+        antag_vest = "Armadura completa de acero ennegrecido, capa carmesí raída y espada de doble filo."
         apoyo_nombre = "Maya"
-        apoyo_desc = "Estratega táctica de reflejos rápidos y mente brillante."
+        apoyo_desc = "Estratega ágil de rasgos definidos, ojos claros y postura siempre alerta."
+        apoyo_vest = "Túnica táctica reforzada, cinturón con pergaminos cartográficos y botas de marcha."
 
-    # Generación de capítulos coherentes
+    # Generación de capítulos coherentes (2-3 frases cada uno)
     capitulos = []
     titulos_plantilla = [
-        ("El Despertar del Llamado", f"El detonante inicial sacude la rutina de {prota_nombre}. Se revela el misterio central."),
-        ("Primeros Pasos en las Sombras", f"{prota_nombre} enfrenta su primera gran prueba y descubre el verdadero alcance del peligro."),
-        ("El Encuentro Decisivo", f"Se cruzan los caminos de {prota_nombre} y {antag_nombre}, desatando un conflicto inevitable."),
-        ("La Hora Más Oscura", f"Una revelación inesperada o pérdida temporal pone a prueba la determinación de los protagonistas."),
-        ("El Choque de Voluntades", f"Enfrentamiento cumbre donde se definirá el destino final de todos los involucrados.")
+        (
+            "El Despertar del Llamado",
+            f"En el corazón de una región marcada por la incertidumbre, un acontecimiento inesperado altera para siempre la vida de {prota_nombre}. Mientras intenta comprender las señales que lo rodean, descubre la amenaza real que se cierne sobre los suyos. El capítulo concluye cuando decide cruzar el umbral sin garantía de regreso."
+        ),
+        (
+            "Primeros Pasos en las Sombras",
+            f"{prota_nombre} y {apoyo_nombre} recorren un territorio hostil buscando pistas sobre el origen de la crisis. Una emboscada sorpresiva pone a prueba su ingenio y revela que el enemigo controla mucho más de lo que imaginaban. Al final, un hallazgo comprometedor obliga a cambiar de rumbo de inmediato."
+        ),
+        (
+            "El Encuentro Decisivo",
+            f"En un escenario cargado de tensión, los caminos de {prota_nombre} y {antag_nombre} finalmente se cruzan cara a cara. El enfrentamiento deja al descubierto el verdadero coste personal de oponerse al plan del adversario. La retirada forzosa deja una promesa de revancha en el aire."
+        ),
+        (
+            "La Hora Más Oscura",
+            f"Tras una pérdida dolorosa y una traición inesperada, la alianza se tambalea bajo el peso de la duda. {prota_nombre} debe confrontar sus propios miedos mientras {apoyo_nombre} arriesga todo para ganar tiempo. Una verdad oculta emerge justo cuando todo parece perdido."
+        ),
+        (
+            "El Choque de Voluntades",
+            f"Todas las piezas convergen en el bastión final donde se decide el destino del mundo de '{nombre_limpio}'. {prota_nombre} enfrenta a {antag_nombre} poniendo en juego sus convicciones más profundas y todo lo que ha sacrificado. El desenlace redefine el equilibrio y abre el horizonte hacia un nuevo destino."
+        ),
     ]
-    
+
     total_caps = max(1, min(20, num_capitulos or 5))
     for i in range(1, total_caps + 1):
         if i <= len(titulos_plantilla):
             t_nom, t_gancho = titulos_plantilla[i - 1]
         else:
             t_nom = f"Fase {i}: El Sendero Hacia la Verdad"
-            t_gancho = f"Nuevas revelaciones empujan a {prota_nombre} a superar sus límites y forjar su legado."
+            t_gancho = (
+                f"En un nuevo escenario lleno de secretos, {prota_nombre} y {apoyo_nombre} siguen el rastro de {antag_nombre}. "
+                f"Una revelación inesperada fractura sus planes y los obliga a tomar una decisión arriesgada. "
+                f"El capítulo cierra con una amenaza inminente que eleva el precio de la victoria."
+            )
         capitulos.append({
             "numero": i,
             "titulo": f"Capítulo {i}: {t_nom}",
             "gancho": t_gancho
         })
 
+    sinopsis_dos_parrafos = (
+        f"En el universo de '{nombre_limpio}', {premisa_limpia} Bajo una atmósfera marcada por el género {genero} y un tono {tono}, "
+        f"{prota_nombre} se ve arrastrado a un conflicto que amenaza con destruir todo aquello que daba sentido a su existencia. "
+        f"Cada paso hacia la verdad revela una red de intereses oscuros donde nadie es completamente inocente.\n\n"
+        f"Mientras {antag_nombre} despliega una ambición capaz de quebrar el equilibrio del mundo, {prota_nombre} solo podrá contar con la astucia de {apoyo_nombre} "
+        f"y su propia determinación para resistir. Pero vencer exigirá un coste personal irreversible: renunciar a su pasado y aceptar en quién debe convertirse "
+        f"antes de que la última oportunidad se apague para siempre."
+    )
+
     return {
-        "sinopsis_contraportada": f"En el mundo de '{nombre_limpio}', {premisa_limpia} Con una atmósfera de {genero} y un tono {tono}, esta historia explora el sacrificio, la superación y los lazos inquebrantables.",
+        "sinopsis_contraportada": sinopsis_dos_parrafos,
         "arco_principal": {
             "acto_1": f"Introducción: {prota_nombre} descubre su conexión con los acontecimientos clave y se ve forzado a tomar una decisión crucial.",
             "acto_2": f"Desarrollo: El conflicto escala cuando {antag_nombre} ejecuta su plan, obligando a {prota_nombre} y {apoyo_nombre} a forjar una alianza decisiva.",
@@ -134,6 +183,7 @@ def _generar_sinopsis_fallback(
                 "nombre": prota_nombre,
                 "rol": "protagonista",
                 "descripcion_fisica": prota_desc,
+                "vestimenta": prota_vest,
                 "personalidad": f"Valiente, perseverante y leal ante las adversidades del género {genero}.",
                 "motivacion": f"Superar la prueba inicial planteada en la premisa y proteger lo que más valora."
             },
@@ -141,6 +191,7 @@ def _generar_sinopsis_fallback(
                 "nombre": antag_nombre,
                 "rol": "antagonista",
                 "descripcion_fisica": antag_desc,
+                "vestimenta": antag_vest,
                 "personalidad": "Ambicioso, implacable y con una convicción inquebrantable.",
                 "motivacion": "Imponer su visión sobre el mundo sin importar las consecuencias colaterales."
             },
@@ -148,6 +199,7 @@ def _generar_sinopsis_fallback(
                 "nombre": apoyo_nombre,
                 "rol": "apoyo",
                 "descripcion_fisica": apoyo_desc,
+                "vestimenta": apoyo_vest,
                 "personalidad": "Ingeniosa, protectora y con un agudo sentido de la justicia.",
                 "motivacion": f"Ayudar a {prota_nombre} a encontrar la verdad y mantener la esperanza viva."
             }
@@ -295,8 +347,15 @@ class TextEngine:
 
     def __init__(self):
         self.ollama_url = OLLAMA_BASE_URL
-        self.ollama_model = OLLAMA_MODEL_TEXT
+        self.ollama_model = OLLAMA_MODEL_PRIMARY
+        self.ollama_model_secondary = OLLAMA_MODEL_SECONDARY
+        self.ollama_model_fast = OLLAMA_MODEL_FAST
         self.pollinations_url = POLLINATIONS_TEXT_URL
+        self.last_telemetry: Dict[str, Any] = {
+            "provider": "ollama-local",
+            "model": self.ollama_model,
+            "latency_ms": 0
+        }
 
     async def _generar_local(
         self,
@@ -305,41 +364,32 @@ class TextEngine:
         formato_json: bool = False
     ) -> str:
         """
-        Ejecuta la inferencia en la instancia local de Ollama (Qwen 2.5).
-        Endpoint: POST {OLLAMA_BASE_URL}/api/generate
+        Ejecuta la inferencia en la instancia local de Ollama (`/api/chat`) con
+        cascada automática qwen3:14b -> gemma3:12b, timeout de 120s y limpieza de <think>...</think>.
         """
-        payload: Dict[str, Any] = {
-            "model": self.ollama_model,
-            "prompt": prompt,
-            "stream": False,
-            "options": {
-                "temperature": 0.7,
-                "top_p": 0.9,
-                "num_ctx": 8192
-            }
-        }
+        from services.ai_router import (
+            ollama_chat_async,
+            get_ollama_model_primary,
+            get_ollama_model_secondary,
+        )
+
+        messages = []
         if system_prompt:
-            payload["system"] = system_prompt
-        if formato_json:
-            payload["format"] = "json"
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({"role": "user", "content": prompt})
 
         try:
-            async with httpx.AsyncClient(timeout=120.0) as client:
-                resp = await client.post(f"{self.ollama_url}/api/generate", json=payload)
-                if resp.status_code != 200:
-                    raise Exception(
-                        f"Ollama devolvió código {resp.status_code}: {resp.text[:200]}"
-                    )
-                datos = resp.json()
-                return datos.get("response", "")
-        except httpx.ConnectError:
-            raise Exception(
-                f"No se pudo conectar con Ollama en {self.ollama_url}. "
-                f"Asegúrate de que Ollama está en ejecución (`ollama serve`) "
-                f"y el modelo '{self.ollama_model}' está descargado (`ollama run {self.ollama_model}`)."
+            content, telemetry = await ollama_chat_async(
+                messages=messages,
+                models=[get_ollama_model_primary(), get_ollama_model_secondary()],
+                temperature=0.7,
+                json_mode=formato_json,
+                timeout=180.0,
             )
+            self.last_telemetry = dict(telemetry)
+            return content
         except Exception as e:
-            raise Exception(f"Error en motor textual local (Ollama/Qwen): {str(e)}")
+            raise Exception(f"Error en motor textual local (Ollama): {str(e)}")
 
     async def _generar_cloud_free(
         self,
@@ -409,10 +459,11 @@ class TextEngine:
         prompt: str,
         system_prompt: Optional[str] = None,
         formato_json: bool = False,
-        modo: str = "cloud_free"
+        modo: str = "local"
     ) -> str:
-        """Genera texto enrutando al motor correspondiente ('local' o 'cloud_free')."""
-        if modo == "local":
+        """Genera texto enrutando por defecto a Ollama Local (AI_PROVIDER_MODE=local)."""
+        provider_mode = os.getenv("AI_PROVIDER_MODE", "local").lower()
+        if provider_mode == "local" or modo == "local":
             return await self._generar_local(prompt, system_prompt, formato_json)
         return await self._generar_cloud_free(prompt, system_prompt, formato_json)
 
@@ -430,9 +481,12 @@ class TextEngine:
         """Genera la sinopsis general y estructura de arcos narrativos con tolerancia a fallos."""
         system_prompt = (
             "Eres un editor jefe y guionista profesional de manga y cómic con 20 años de experiencia. "
+            "Escribe el 100 % del contenido exclusivamente en español natural, rico y literario; "
+            "PROHIBIDO mezclar palabras en inglés (como 'needed', 'cliffhanger', 'villain', 'hero', 'shadow') "
+            "dentro de las respuestas en español. "
             "Genera respuestas exclusivamente en formato JSON válido, sin explicaciones ni markdown."
         )
-        prompt = f"""Desarrolla la estructura narrativa completa para un cómic llamado "{titulo}".
+        prompt = f"""Desarrolla la estructura narrativa completa y detallada para un cómic llamado "{titulo}".
 
 DATOS DEL PROYECTO:
 - Género: {genero}
@@ -440,28 +494,37 @@ DATOS DEL PROYECTO:
 - Premisa: {premisa}
 - Número de capítulos: {num_capitulos}
 
+REQUISITOS ESTRICTOS DE CALIDAD:
+1. "sinopsis_contraportada": debe tener 2 párrafos completos separados por salto de línea (entre 120 y 180 palabras en total), cubriendo ambientación, conflicto central, coste personal para el protagonista y gancho dramático final.
+2. "estructura_capitulos": genera exactamente {num_capitulos} capítulos; cada campo "gancho" debe ser un resumen concreto de 2 a 3 frases que incluya el escenario, el evento clave y el giro o tensión final del capítulo.
+3. "personajes_sugeridos": incluye al menos 3 personajes principales (protagonista, antagonista y apoyo/aliado) devolviendo OBLIGATORIAMENTE POR SEPARADO:
+   - "descripcion_fisica": DEBE empezar siempre indicando explícitamente género y edad aproximada (ej. "Hombre de 45 años...", "Mujer de 24 años..."), seguido de rostro, complexión, cabello, ojos y rasgos distintivos.
+   - "vestimenta": ropa, armadura, capas, accesorios y armas características (NUNCA dejar vacío).
+4. TODO el texto debe estar en español impecable, sin anglicismos ni palabras sueltas en inglés.
+
 Responde ÚNICAMENTE con esta estructura JSON:
 {{
-  "sinopsis_contraportada": "texto de máx 150 palabras",
+  "sinopsis_contraportada": "Párrafo 1 con ambientación y conflicto central.\\n\\nPárrafo 2 con el coste personal, las fuerzas enfrentadas y el gancho dramático (120-180 palabras en total).",
   "arco_principal": {{
-    "acto_1": "descripción del primer acto (presentación)",
-    "acto_2": "descripción del segundo acto (conflicto)",
-    "acto_3": "descripción del tercer acto (resolución)"
+    "acto_1": "descripción detallada del primer acto (presentación y detonante)",
+    "acto_2": "descripción detallada del segundo acto (escalada del conflicto y punto de quiebre)",
+    "acto_3": "descripción detallada del tercer acto (clímax y resolución)"
   }},
   "personajes_sugeridos": [
     {{
-      "nombre": "nombre",
+      "nombre": "nombre del personaje",
       "rol": "protagonista|antagonista|apoyo",
-      "descripcion_fisica": "descripción física detallada",
-      "personalidad": "rasgos de personalidad",
-      "motivacion": "qué quiere y por qué"
+      "descripcion_fisica": "Hombre/Mujer de XX años, rostro, complexión, cabello, ojos y rasgos físicos detallados",
+      "vestimenta": "ropa, armadura, capa, accesorios y armas detalladas",
+      "personalidad": "rasgos de personalidad y carácter",
+      "motivacion": "qué busca y cuál es su coste personal"
     }}
   ],
   "estructura_capitulos": [
     {{
       "numero": 1,
-      "titulo": "título del capítulo",
-      "gancho": "frase con el cliffhanger o momento clave"
+      "titulo": "título evocador del capítulo",
+      "gancho": "Resumen concreto de 2 a 3 frases detallando el escenario, el acontecimiento clave y la tensión final."
     }}
   ],
   "temas": ["tema1", "tema2", "tema3"]
@@ -556,6 +619,7 @@ Responde ÚNICAMENTE en JSON válido con este formato:
   ]
 }}"""
 
+        ultimo_error: Optional[Exception] = None
         for intento in range(2):
             try:
                 raw = await self.generar_texto(prompt, system_prompt, formato_json=True, modo=modo)
@@ -563,15 +627,16 @@ Responde ÚNICAMENTE en JSON válido con este formato:
                 datos = json.loads(limpio)
                 if isinstance(datos, dict) and ("titulo_capitulo" in datos or "escenas" in datos):
                     return datos
+                ultimo_error = ValueError("Respuesta JSON incompleta al generar el guion del capítulo.")
             except Exception as e:
+                ultimo_error = e
                 print(f"[WARN] Intento {intento + 1}/2 fallo en generar guion ({modo}): {e}")
                 if intento < 1:
                     await asyncio.sleep(1.5)
 
-        # Fallback sintético local ante cualquier fallo externo
-        print(f"[INFO] Activando generador sintetico de guion de alta calidad (fallback local resiliente)...")
-        return _generar_guion_fallback(
-            titulo_proyecto, numero_capitulo, premisa, genero, tono, personajes, capitulos_anteriores
+        # Prohibido devolver plantillas genéricas que sobrescriban el capítulo real del usuario
+        raise RuntimeError(
+            f"Ollama no respondió a tiempo al generar el guion del capítulo ({ultimo_error})."
         )
 
     async def generar_ficha_tecnica(
@@ -625,19 +690,40 @@ GUIDELINES:
     ) -> str:
         """Genera un prompt de imagen optimizado para una viñeta."""
         personajes_str = ", ".join(personajes) if personajes else "characters"
-        prompt = f"""Convert this manga scene into an ultra-detailed image generation prompt.
+        prompt = f"""Convert this scene into an ultra-detailed single-frame image generation prompt.
 
 Scene: {descripcion_escena}
 Characters present: {personajes_str}
 Emotion: {emocion} | Camera angle: {angulo}
 Art Style: {estilo_prompt}
 
-Rules: Output only a single line English prompt (under 100 words), focused on visual composition, lighting, linework, and character placement."""
+Rules: Output only a single line English prompt (under 85 words), focused on visual composition, lighting, linework, and character placement. NEVER translate proper character names. NEVER output 'comic style', 'comic page', 'manga page', or multiple panels; describe a single scene illustration, full bleed."""
 
         try:
             return (await self.generar_texto(prompt, modo=modo)).strip()
         except Exception:
-            return f"manga panel depicting {descripcion_escena}, {personajes_str}, {angulo}, {emocion} emotion, {estilo_prompt}, highly detailed anime lineart"
+            return f"single scene illustration, full bleed depicting {descripcion_escena}, {personajes_str}, {angulo}, {emocion} emotion, {estilo_prompt}"
+
+    def destilar_prompt_portada(
+        self,
+        sinopsis_es: str,
+        estilo_tokens: str = "",
+        personajes: Optional[List[dict]] = None,
+        genero: str = "",
+    ):
+        """
+        Destila la sinopsis y máximo 1-2 personajes clave en frases visuales literales y concretas
+        separadas por comas (máx. 55-65 palabras), priorizando el escenario dramático y la acción física
+        (illustrated graphic novel cover art, dramatic composition, clean upper third for title).
+        """
+        from services.ai_orchestrator import construir_prompt_visual_ingles
+        return construir_prompt_visual_ingles(
+            sinopsis_es=sinopsis_es,
+            estilo_tokens=estilo_tokens,
+            tipo="cover",
+            personajes=personajes,
+            genero=genero,
+        )
 
     async def mejorar_dialogo(
         self,
@@ -661,39 +747,54 @@ Reglas: Máximo 2-3 líneas para bocadillo. Devuelve SOLO el diálogo mejorado s
         except Exception:
             return dialogo_original
 
-    async def verificar_estado(self, modo: str = "cloud_free") -> dict:
-        """Verifica la conectividad y disponibilidad del motor textual según el modo."""
+    async def verificar_estado(self, modo: str = "local") -> dict:
+        """Verifica la conectividad y disponibilidad del motor textual sin consultar la nube en modo local."""
+        provider_mode = os.getenv("AI_PROVIDER_MODE", "local").lower()
         if modo == "local":
             try:
-                async with httpx.AsyncClient(timeout=4.0) as client:
+                async with httpx.AsyncClient(timeout=3.0) as client:
                     resp = await client.get(f"{self.ollama_url}/api/tags")
                     if resp.status_code == 200:
                         modelos = [m.get("name") for m in resp.json().get("models", [])]
                         return {
                             "estado": "OPERATIVO",
                             "modo": "local",
-                            "motor": "Ollama",
+                            "provider": "ollama-local",
+                            "motor": "Ollama Local",
                             "url": self.ollama_url,
                             "modelo_activo": self.ollama_model,
+                            "modelo_secundario": self.ollama_model_secondary,
+                            "modelo_rapido": self.ollama_model_fast,
                             "modelos_disponibles": modelos,
-                            "mensaje": f"Ollama operativo con modelo {self.ollama_model}"
+                            "mensaje": f"Ollama Local operativo ({self.ollama_model} / {self.ollama_model_fast})"
                         }
             except Exception as e:
                 return {
                     "estado": "OFFLINE",
                     "modo": "local",
-                    "motor": "Ollama",
+                    "provider": "ollama-local",
+                    "motor": "Ollama Local",
+                    "url": self.ollama_url,
                     "error": str(e),
                     "mensaje": f"Ollama no responde en {self.ollama_url}"
                 }
 
-        # Modo Cloud Free
+        # Modo Cloud Free (suspendido por defecto en modo Local-First)
+        if provider_mode == "local":
+            return {
+                "estado": "SUSPENDIDO",
+                "modo": "cloud_free",
+                "provider": "cloud_suspended",
+                "motor": "Cloud API (Suspendido en modo Local-First)",
+                "mensaje": "Conexiones en la nube suspendidas por defecto (AI_PROVIDER_MODE=local)"
+            }
+
         return {
             "estado": "OPERATIVO",
             "modo": "cloud_free",
-            "motor": "Gemini Free / Pollinations Qwen",
+            "motor": "FreeLLMAPI / Gemini Cloud",
             "gemini_disponible": bool(GEMINI_API_KEY),
-            "mensaje": "Inferencia Cloud Gratuita disponible y operativa"
+            "mensaje": "Inferencia Cloud disponible como opción manual secundaria"
         }
 
 

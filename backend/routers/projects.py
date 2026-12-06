@@ -1,4 +1,5 @@
 import os
+import json
 import shutil
 import uuid
 import logging
@@ -6,7 +7,7 @@ from pathlib import Path
 import random
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File
+from fastapi import APIRouter, Depends, HTTPException, status, UploadFile, File, Form
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 
@@ -43,7 +44,19 @@ from services.ai_router import (
     traducir_escena_asistida,
     contiene_espanol
 )
-from data.style_bibles import get_style_tokens
+from data.style_bibles import (
+    get_style_tokens,
+    get_style_bible,
+    get_style_reference_images,
+    esta_contaminado_bruguera,
+    es_estilo_propio,
+    es_estilo_caricatura_o_chibi,
+    detectar_genero_personaje,
+    ADULT_PROPORTIONS_POSITIVE,
+    ADULT_PROPORTIONS_NEGATIVE,
+    SOLO_ANTI_CLONE_NEGATIVE,
+    PAIR_ANTI_CLONE_NEGATIVE,
+)
 
 router = APIRouter(prefix="/projects", tags=["Proyectos"])
 
@@ -69,18 +82,106 @@ ESTILOS_LEGENDARIOS = {
 
 
 def asegurar_estilo_proyecto(proyecto: Proyecto, db: Session) -> Proyecto:
-    """Garantiza que un proyecto nunca tenga estilo_visual nulo, asignando mortadela_y_salchichon por defecto."""
+    """
+    Garantiza que un proyecto nunca tenga estilo_visual nulo respetando el modo propio.
+    Si modo_creacion == 'propio' y el proyecto tiene restos de 'Escuela Bruguera' o
+    'Francisco Ibanez' en style_prompt / system_prompt_maestro, los limpia y reemplaza.
+    """
+    modo = getattr(proyecto, "modo_creacion", "")
+    nombre = getattr(proyecto, "nombre", "") or ""
+    import unicodedata
+    nombre_norm = unicodedata.normalize('NFKD', nombre).encode('ASCII', 'ignore').decode('utf-8').lower()
+
+    if modo == "propio":
+        modificado = False
+        estilo_actual = getattr(proyecto, "estilo_visual", None)
+        if estilo_actual:
+            for pref in ["aleatorio_", "legendario_"]:
+                estilo_actual = estilo_actual.replace(pref, "")
+
+        if "raices de ceniza" in nombre_norm or "raices_de_ceniza" in nombre_norm:
+            if estilo_actual != "raices_de_ceniza":
+                proyecto.estilo_visual = "raices_de_ceniza"
+                estilo_actual = "raices_de_ceniza"
+                modificado = True
+        elif not estilo_actual or estilo_actual == "mortadela_y_salchichon":
+            proyecto.estilo_visual = "propio"
+            estilo_actual = "propio"
+            modificado = True
+
+        if getattr(proyecto, "estilo_legendario", None) in ("mortadela_y_salchichon", "legendario_mortadela_y_salchichon"):
+            proyecto.estilo_legendario = None
+            modificado = True
+
+        tokens_limpios = get_style_tokens(estilo_actual)
+
+        if esta_contaminado_bruguera(getattr(proyecto, "style_prompt", None)):
+            proyecto.style_prompt = tokens_limpios
+            modificado = True
+        elif not getattr(proyecto, "style_prompt", None) and tokens_limpios:
+            proyecto.style_prompt = tokens_limpios
+            modificado = True
+
+        if esta_contaminado_bruguera(getattr(proyecto, "system_prompt_maestro", None)):
+            proyecto.system_prompt_maestro = tokens_limpios
+            modificado = True
+        elif not getattr(proyecto, "system_prompt_maestro", None) and tokens_limpios:
+            proyecto.system_prompt_maestro = tokens_limpios
+            modificado = True
+
+        if isinstance(getattr(proyecto, "firma_visual_extraida", None), dict):
+            fve = dict(proyecto.firma_visual_extraida)
+            if esta_contaminado_bruguera(fve.get("style_prompt")):
+                fve["style_prompt"] = tokens_limpios
+                proyecto.firma_visual_extraida = fve
+                modificado = True
+
+        if modificado:
+            try:
+                db.commit()
+                db.refresh(proyecto)
+            except Exception:
+                db.rollback()
+        return proyecto
+
+    modificado = False
     if not getattr(proyecto, "estilo_visual", None):
         estilo = getattr(proyecto, "estilo_legendario", None) or "mortadela_y_salchichon"
         for pref in ["aleatorio_", "legendario_"]:
             estilo = estilo.replace(pref, "")
-        if not estilo:
+        if not estilo or estilo == "propio":
             estilo = "mortadela_y_salchichon"
         proyecto.estilo_visual = estilo
-        if not proyecto.style_prompt:
-            proyecto.style_prompt = get_style_tokens(estilo)
-        if not proyecto.system_prompt_maestro:
-            proyecto.system_prompt_maestro = proyecto.style_prompt
+        modificado = True
+    else:
+        estilo = getattr(proyecto, "estilo_visual", "")
+        for pref in ["aleatorio_", "legendario_"]:
+            estilo = estilo.replace(pref, "")
+
+    # Limpieza automática de tokens obsoletos en BD para proyectos legendario / aleatorio
+    RESTOS_OBSOLETOS_ESTILO = ("conan", "john buscema", "raw muscular", "ferocious barbarian warrior")
+
+    def _tiene_restos_obsoletos(txt: Optional[str]) -> bool:
+        if not txt or not isinstance(txt, str):
+            return False
+        low = txt.lower()
+        return any(r in low for r in RESTOS_OBSOLETOS_ESTILO)
+
+    tokens_actuales = get_style_tokens(estilo)
+    if not proyecto.style_prompt or _tiene_restos_obsoletos(proyecto.style_prompt):
+        proyecto.style_prompt = tokens_actuales
+        modificado = True
+    if not proyecto.system_prompt_maestro or _tiene_restos_obsoletos(proyecto.system_prompt_maestro):
+        proyecto.system_prompt_maestro = tokens_actuales
+        modificado = True
+    if isinstance(getattr(proyecto, "firma_visual_extraida", None), dict):
+        fve = dict(proyecto.firma_visual_extraida)
+        if _tiene_restos_obsoletos(fve.get("style_prompt")):
+            fve["style_prompt"] = tokens_actuales
+            proyecto.firma_visual_extraida = fve
+            modificado = True
+
+    if modificado:
         try:
             db.commit()
             db.refresh(proyecto)
@@ -89,11 +190,22 @@ def asegurar_estilo_proyecto(proyecto: Proyecto, db: Session) -> Proyecto:
     return proyecto
 
 
+@router.get("/poses")
+async def listar_poses_disponibles():
+    """
+    Devuelve el catálogo de poses oficiales disponibles (mep_poses_registry.json)
+    para ControlNet en ComfyUI (poses verticales y horizontales).
+    """
+    from services.image_generator import obtener_poses_registro
+    return obtener_poses_registro()
+
+
 @router.get("/estilos-legendarios")
 async def listar_estilos_legendarios():
     """
     Devuelve el catálogo completo de los 25 estilos legendarios disponibles.
     No requiere autenticación para que el wizard pueda mostrarlos.
+    Excluye estrictamente cualquier perfil privado como raices_de_ceniza.
     """
     estilos = [
         {
@@ -105,8 +217,66 @@ async def listar_estilos_legendarios():
             "system_prompt": datos.get("prompt_imagen", ""),
         }
         for clave, datos in LEGENDARY_PRESETS.items()
+        if clave != "raices_de_ceniza"
     ]
     return {"estilos": estilos, "total": len(estilos)}
+
+
+@router.get("/estilos-propios")
+async def listar_estilos_propios(
+    usuario_actual: Usuario = Depends(get_current_user),
+):
+    """
+    Devuelve únicamente los estilos propios/privados registrados en mep_styles_registry.json
+    que pertenecen estrictamente al usuario autenticado (owner_email o owner_user_id).
+    NUNCA se exponen en /projects/estilos-legendarios ni a otros usuarios.
+    """
+    from services.image_generator import obtener_estilos_propios_registro
+    estilos = obtener_estilos_propios_registro(
+        owner_email=usuario_actual.email,
+        owner_user_id=usuario_actual.id,
+    )
+    return {"estilos": estilos, "total": len(estilos)}
+
+
+@router.post("/estilos-propios")
+async def crear_estilo_propio(
+    nombre: str = Form(...),
+    imagenes: List[UploadFile] = File(...),
+    usuario_actual: Usuario = Depends(get_current_user),
+):
+    """
+    Crea un estilo propio reutilizable recibiendo al menos 2 imágenes (mínimo 20 recomendadas).
+    Guarda el dataset para LoRA, extrae referencias de estilo y registra en mep_styles_registry.json
+    vinculándolo exclusivamente al usuario autenticado.
+    """
+    nombre_limpio = (nombre or "").strip()
+    if not nombre_limpio:
+        raise HTTPException(status_code=400, detail="El nombre del estilo propio es obligatorio.")
+    if not imagenes or len(imagenes) < 2:
+        raise HTTPException(
+            status_code=400,
+            detail="Debes subir al menos 2 imágenes para crear un estilo propio (mínimo 20 recomendadas para LoRA)."
+        )
+
+    from services.image_generator import registrar_estilo_propio
+
+    archivos_tuplas = []
+    for img in imagenes:
+        content = await img.read()
+        archivos_tuplas.append((img.filename, content))
+
+    resultado = registrar_estilo_propio(
+        nombre=nombre_limpio,
+        imagenes=archivos_tuplas,
+        owner_user_id=usuario_actual.id,
+        owner_email=usuario_actual.email,
+    )
+    return {
+        "status": "success",
+        "mensaje": f"Estilo propio '{nombre_limpio}' registrado con {len(archivos_tuplas)} imágenes.",
+        "estilo": resultado
+    }
 
 
 @router.get("/styles/{style_id}")
@@ -132,18 +302,15 @@ async def resumen_usuario(
 ):
     """
     Resumen global del usuario para el header del Dashboard.
+    Contabiliza imágenes reales existentes (portadas, avatares y viñetas ilustradas).
     """
-    from database.models import Personaje, Capitulo, PromptHistorial
+    from database.models import Personaje, Capitulo, Pagina, Vineta, PromptHistorial
 
-    num_proyectos = db.query(Proyecto).filter(
+    proyectos_usuario = db.query(Proyecto).filter(
         Proyecto.id_usuario == usuario_actual.id
-    ).count()
-
-    proyectos_ids = [
-        p.id for p in db.query(Proyecto).filter(
-            Proyecto.id_usuario == usuario_actual.id
-        ).all()
-    ]
+    ).all()
+    num_proyectos = len(proyectos_usuario)
+    proyectos_ids = [p.id for p in proyectos_usuario]
 
     num_personajes_total = 0
     num_capitulos_total  = 0
@@ -154,14 +321,44 @@ async def resumen_usuario(
             Personaje.id_proyecto.in_(proyectos_ids)
         ).count()
 
-        num_capitulos_total = db.query(Capitulo).filter(
-            Capitulo.id_proyecto.in_(proyectos_ids)
+        capitulos_ids = [
+            c.id for c in db.query(Capitulo.id).filter(
+                Capitulo.id_proyecto.in_(proyectos_ids)
+            ).all()
+        ]
+        num_capitulos_total = len(capitulos_ids)
+
+        num_portadas = sum(
+            1 for p in proyectos_usuario
+            if getattr(p, "portada_url", None) and str(p.portada_url).strip()
+        )
+        num_avatares = db.query(Personaje).filter(
+            Personaje.id_proyecto.in_(proyectos_ids),
+            Personaje.avatar_url.isnot(None),
+            Personaje.avatar_url != ""
         ).count()
 
-        num_imagenes_total = db.query(PromptHistorial).filter(
+        num_vinetas_ilustradas = 0
+        if capitulos_ids:
+            paginas_ids = [
+                pg.id for pg in db.query(Pagina.id).filter(
+                    Pagina.id_capitulo.in_(capitulos_ids)
+                ).all()
+            ]
+            if paginas_ids:
+                num_vinetas_ilustradas = db.query(Vineta).filter(
+                    Vineta.id_pagina.in_(paginas_ids),
+                    Vineta.imagen_url.isnot(None),
+                    Vineta.imagen_url != ""
+                ).count()
+
+        num_historial = db.query(PromptHistorial).filter(
             PromptHistorial.id_proyecto.in_(proyectos_ids),
-            PromptHistorial.imagen_url.isnot(None)
+            PromptHistorial.imagen_url.isnot(None),
+            PromptHistorial.imagen_url != ""
         ).count()
+
+        num_imagenes_total = max(num_portadas + num_avatares + num_vinetas_ilustradas, num_historial)
 
     return {
         "num_proyectos":        num_proyectos,
@@ -180,10 +377,10 @@ async def obtener_estadisticas(
 ):
     """
     Devuelve estadísticas reales del proyecto para el Dashboard.
-    Cuenta personajes, capítulos, páginas e imágenes generadas.
+    Cuenta personajes, capítulos, páginas e imágenes reales generadas (portada + avatares + viñetas).
     """
     from database.models import (
-        Personaje, Capitulo, Pagina, PromptHistorial
+        Personaje, Capitulo, Pagina, Vineta, PromptHistorial
     )
 
     proyecto = db.query(Proyecto).filter(
@@ -202,22 +399,42 @@ async def obtener_estadisticas(
         Capitulo.id_proyecto == proyecto_id
     ).count()
 
-    # Contar páginas a través de los capítulos
+    # Contar páginas y viñetas ilustradas a través de los capítulos
     capitulos_ids = [
-        c.id for c in db.query(Capitulo).filter(
+        c.id for c in db.query(Capitulo.id).filter(
             Capitulo.id_proyecto == proyecto_id
         ).all()
     ]
     num_paginas = 0
+    num_vinetas_ilustradas = 0
     if capitulos_ids:
-        num_paginas = db.query(Pagina).filter(
-            Pagina.id_capitulo.in_(capitulos_ids)
-        ).count()
+        paginas_ids = [
+            pg.id for pg in db.query(Pagina.id).filter(
+                Pagina.id_capitulo.in_(capitulos_ids)
+            ).all()
+        ]
+        num_paginas = len(paginas_ids)
+        if paginas_ids:
+            num_vinetas_ilustradas = db.query(Vineta).filter(
+                Vineta.id_pagina.in_(paginas_ids),
+                Vineta.imagen_url.isnot(None),
+                Vineta.imagen_url != ""
+            ).count()
 
-    num_imagenes = db.query(PromptHistorial).filter(
-        PromptHistorial.id_proyecto == proyecto_id,
-        PromptHistorial.imagen_url.isnot(None)
+    num_portada = 1 if (getattr(proyecto, "portada_url", None) and str(proyecto.portada_url).strip()) else 0
+    num_avatares = db.query(Personaje).filter(
+        Personaje.id_proyecto == proyecto_id,
+        Personaje.avatar_url.isnot(None),
+        Personaje.avatar_url != ""
     ).count()
+
+    num_historial = db.query(PromptHistorial).filter(
+        PromptHistorial.id_proyecto == proyecto_id,
+        PromptHistorial.imagen_url.isnot(None),
+        PromptHistorial.imagen_url != ""
+    ).count()
+
+    num_imagenes = max(num_portada + num_avatares + num_vinetas_ilustradas, num_historial)
 
     return {
         "id": proyecto_id,
@@ -315,8 +532,39 @@ async def crear_proyecto(
     estilo_legendario = estilo_visual
     system_prompt = style_tokens
 
+    # Modo Propio: NUNCA asignar 'mortadela_y_salchichon'
+    if datos.modo_creacion == "propio":
+        import unicodedata
+        nombre_norm = unicodedata.normalize('NFKD', datos.nombre or "").encode('ASCII', 'ignore').decode('utf-8').lower()
+        estilo_solicitado = getattr(datos, "estilo_visual", None) or getattr(datos, "estilo_legendario", None)
+        if estilo_solicitado:
+            for pref in ["legendario_", "aleatorio_"]:
+                estilo_solicitado = estilo_solicitado.replace(pref, "")
+
+        if estilo_solicitado and estilo_solicitado not in ("mortadela_y_salchichon", "propio"):
+            estilo_visual = estilo_solicitado
+            estilo_legendario = None
+            from services.image_generator import obtener_estilo_de_registro
+            reg_st = obtener_estilo_de_registro(estilo_visual)
+            trigger = reg_st.get("trigger_word", f"mep_{estilo_visual}_style") if reg_st else f"mep_{estilo_visual}_style"
+            style_tokens = trigger
+            system_prompt = style_tokens
+        elif "raices de ceniza" in nombre_norm or "raices_de_ceniza" in nombre_norm or estilo_solicitado == "raices_de_ceniza":
+            estilo_visual = "raices_de_ceniza"
+            estilo_legendario = None
+            from services.image_generator import obtener_estilo_de_registro
+            reg_st = obtener_estilo_de_registro("raices_de_ceniza")
+            trigger = reg_st.get("trigger_word", "mep_raices_de_ceniza_style") if reg_st else "mep_raices_de_ceniza_style"
+            style_tokens = f"{trigger}, 2d semi-realistic historical anime illustration, natural balanced human proportions"
+            system_prompt = style_tokens
+        else:
+            estilo_visual = "propio"
+            estilo_legendario = None
+            style_tokens = ""
+            system_prompt = ""
+
     # Modo Legendario
-    if datos.modo_creacion == "legendario" and datos.estilo_legendario:
+    elif datos.modo_creacion == "legendario" and datos.estilo_legendario:
         clean_leg = datos.estilo_legendario.replace("legendario_", "")
         if clean_leg in ESTILOS_LEGENDARIOS:
             estilo_visual = clean_leg
@@ -324,12 +572,17 @@ async def crear_proyecto(
             style_tokens = get_style_tokens(estilo_visual)
             system_prompt = style_tokens
 
-    # Modo Aleatorio: enriquecer con directivas artísticas
+    # Modo Aleatorio: respetar el estilo ganador de la ruleta si viene informado y existe en LEGENDARY_PRESETS
     elif datos.modo_creacion == "aleatorio":
-        if not getattr(datos, "estilo_visual", None) or datos.estilo_visual == "mortadela_y_salchichon":
+        solicitado = (getattr(datos, "estilo_visual", None) or getattr(datos, "estilo_legendario", None) or "").strip()
+        for pref in ["aleatorio_", "legendario_"]:
+            solicitado = solicitado.replace(pref, "")
+        if solicitado and solicitado in LEGENDARY_PRESETS:
+            estilo_visual = solicitado
+        else:
             estilos_keys = list(ESTILOS_LEGENDARIOS.keys())
             estilo_visual = random.choice(estilos_keys)
-            style_tokens = get_style_tokens(estilo_visual)
+        style_tokens = get_style_tokens(estilo_visual)
         estilo_legendario = f"aleatorio_{estilo_visual}"
         
         tecnicas = ["hatching shadows", "screentone shading",
@@ -442,6 +695,108 @@ async def eliminar_proyecto(
     )
 
 
+def _persistir_portada_si_base64(
+    portada_url: Optional[str],
+    proyecto_id: int,
+    sufijo: str = "cover_titled",
+) -> Optional[str]:
+    """
+    Si portada_url viene como data URL base64 (por ejemplo, portada rotulada exportada desde Canvas
+    o ilustración base limpia subida desde PC), la decodifica y guarda en uploads/portadas/
+    devolviendo la ruta web limpia. Mantiene intactas las URLs normales (/uploads/... o http...).
+    """
+    if not portada_url or not isinstance(portada_url, str):
+        return portada_url
+    if not portada_url.startswith("data:image/"):
+        return portada_url
+
+    import base64
+    try:
+        header, b64_data = portada_url.split(",", 1)
+        ext = "png"
+        if "jpeg" in header.lower() or "jpg" in header.lower():
+            ext = "jpg"
+        elif "webp" in header.lower():
+            ext = "webp"
+        img_bytes = base64.b64decode(b64_data)
+        PORTADAS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        nombre_archivo = f"{proyecto_id}_{uuid.uuid4().hex[:8]}_{sufijo}.{ext}"
+        ruta_disco = PORTADAS_UPLOAD_DIR / nombre_archivo
+        with open(ruta_disco, "wb") as f:
+            f.write(img_bytes)
+        return f"/uploads/portadas/{nombre_archivo}"
+    except Exception as err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"No se pudo decodificar la imagen de portada enviada: {err}",
+        )
+
+
+def _ruta_meta_portada(proyecto_id: int) -> Path:
+    PORTADAS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    return PORTADAS_UPLOAD_DIR / f"proyecto_{proyecto_id}_meta.json"
+
+
+def _leer_meta_portada(proyecto_id: int) -> dict:
+    ruta = _ruta_meta_portada(proyecto_id)
+    if ruta.exists():
+        try:
+            return json.loads(ruta.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {}
+
+
+def _guardar_meta_portada(
+    proyecto_id: int,
+    portada_base_url: Optional[str] = None,
+    rotulacion: Optional[dict] = None,
+    cover_canvas_json: Optional[dict] = None,
+) -> dict:
+    meta = _leer_meta_portada(proyecto_id)
+    if portada_base_url is not None:
+        meta["portada_base_url"] = portada_base_url
+    if rotulacion is not None:
+        meta["rotulacion"] = rotulacion
+    if cover_canvas_json is not None:
+        meta["cover_canvas_json"] = cover_canvas_json
+    _ruta_meta_portada(proyecto_id).write_text(
+        json.dumps(meta, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return meta
+
+
+@router.get("/{proyecto_id}/portada-meta")
+async def obtener_portada_meta(
+    proyecto_id: int,
+    usuario_actual: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Devuelve portada_base_url (limpia), portada_url (oficial), rotulación y cover_canvas_json."""
+    proyecto = db.query(Proyecto).filter(
+        Proyecto.id == proyecto_id,
+        Proyecto.id_usuario == usuario_actual.id,
+    ).first()
+    if not proyecto:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Proyecto no encontrado",
+        )
+
+    meta = _leer_meta_portada(proyecto_id)
+    portada_base_url = meta.get("portada_base_url")
+    if not portada_base_url and proyecto.portada_url and "_cover_titled" not in proyecto.portada_url:
+        portada_base_url = proyecto.portada_url
+
+    return {
+        "portada_base_url": portada_base_url,
+        "portada_url": proyecto.portada_url,
+        "rotulacion": meta.get("rotulacion"),
+        "cover_canvas_json": meta.get("cover_canvas_json"),
+    }
+
+
 @router.patch("/{proyecto_id}/portada", response_model=ProyectoRespuesta)
 async def actualizar_portada(
     proyecto_id: int,
@@ -450,7 +805,9 @@ async def actualizar_portada(
     db: Session = Depends(get_db)
 ):
     """
-    Actualiza la portada del proyecto (URL o base64).
+    Actualiza la portada del proyecto (URL o data URL base64 exportada desde Canvas)
+    y persiste opcionalmente portada_base_url (como _cover_base si es base64),
+    rotulacion y cover_canvas_json en proyecto_{id}_meta.json.
     """
     proyecto = db.query(Proyecto).filter(
         Proyecto.id == proyecto_id,
@@ -463,9 +820,52 @@ async def actualizar_portada(
             detail="Proyecto no encontrado"
         )
 
-    proyecto.portada_url = datos.portada_url
+    base_url_guardar = datos.portada_base_url
+    if isinstance(base_url_guardar, str) and base_url_guardar.startswith("data:image/"):
+        base_url_guardar = _persistir_portada_si_base64(
+            base_url_guardar,
+            proyecto_id,
+            sufijo="cover_base",
+        )
+
+    if datos.portada_url and datos.portada_url.strip():
+        proyecto.portada_url = _persistir_portada_si_base64(
+            datos.portada_url,
+            proyecto_id,
+            sufijo="cover_titled",
+        )
+    elif base_url_guardar:
+        proyecto.portada_url = base_url_guardar
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Debes proporcionar portada_url o portada_base_url",
+        )
+
     db.commit()
     db.refresh(proyecto)
+
+    meta_existente = _leer_meta_portada(proyecto_id)
+    if (
+        base_url_guardar is None
+        and not meta_existente.get("portada_base_url")
+        and proyecto.portada_url
+        and "_cover_titled" not in proyecto.portada_url
+    ):
+        base_url_guardar = proyecto.portada_url
+
+    if (
+        base_url_guardar is not None
+        or datos.rotulacion is not None
+        or datos.cover_canvas_json is not None
+    ):
+        _guardar_meta_portada(
+            proyecto_id,
+            portada_base_url=base_url_guardar,
+            rotulacion=datos.rotulacion,
+            cover_canvas_json=datos.cover_canvas_json,
+        )
+
     return proyecto
 
 
@@ -505,13 +905,18 @@ async def actualizar_proyecto(
     if datos.formato_lectura is not None:
         proyecto.formato_lectura = "manga" if datos.formato_lectura in ["manga", "jp_manga"] else datos.formato_lectura
     if datos.portada_url is not None:
-        proyecto.portada_url = datos.portada_url
+        proyecto.portada_url = _persistir_portada_si_base64(datos.portada_url, proyecto_id)
     if getattr(datos, "estilo_visual", None) is not None:
         clean_est = datos.estilo_visual.replace("legendario_", "").replace("aleatorio_", "")
         proyecto.estilo_visual = clean_est
         tokens = get_style_tokens(clean_est)
         proyecto.style_prompt = tokens
         proyecto.system_prompt_maestro = tokens
+
+    if getattr(datos, "guion_json", None) is not None:
+        proyecto.guion_json = datos.guion_json
+    if getattr(datos, "resumen", None) is not None and datos.sinopsis is None:
+        proyecto.sinopsis = datos.resumen
 
     db.commit()
     db.refresh(proyecto)
@@ -625,20 +1030,54 @@ async def analizar_firma_visual(
             detail="El estilo de este proyecto ya está bloqueado y no puede reanalizarse."
         )
 
+    # Helper local para resolver rutas web (/uploads/...) o relativas a disco sin depender del CWD
+    def _resolver_ruta_ref_local(ruta_candidata: Optional[str]) -> Optional[str]:
+        if not ruta_candidata or not isinstance(ruta_candidata, str):
+            return None
+        p_directa = Path(ruta_candidata)
+        if p_directa.exists() and p_directa.is_file():
+            return str(p_directa)
+        rel = ruta_candidata.lstrip("/")
+        bases = [
+            Path("."),
+            Path(__file__).resolve().parent.parent,
+            Path(__file__).resolve().parent.parent.parent,
+        ]
+        for base in bases:
+            cand = base / rel
+            if cand.exists() and cand.is_file():
+                return str(cand)
+        return None
+
     # Localizar archivos en disco
     rutas_disco = []
     referencias_db = db.query(ReferenciaEstilo).filter(ReferenciaEstilo.id_proyecto == proyecto_id).all()
     for ref in referencias_db:
-        if ref.imagen_url and Path(ref.imagen_url).exists():
-            rutas_disco.append(ref.imagen_url)
+        resuelta = _resolver_ruta_ref_local(ref.imagen_url)
+        if resuelta and resuelta not in rutas_disco:
+            rutas_disco.append(resuelta)
 
-    # Si no están en ReferenciaEstilo, buscar desde imagenes_referencia
+    # Si no están en ReferenciaEstilo, buscar desde imagenes_referencia del proyecto
     if not rutas_disco and proyecto.imagenes_referencia:
         for ruta_web in proyecto.imagenes_referencia:
-            # Convertir /uploads/... a ruta local
-            ruta_local = ruta_web.lstrip("/")
-            if Path(ruta_local).exists():
-                rutas_disco.append(ruta_local)
+            resuelta = _resolver_ruta_ref_local(ruta_web)
+            if resuelta and resuelta not in rutas_disco:
+                rutas_disco.append(resuelta)
+
+    # Fallback para estilos propios precargados (ej. raices_de_ceniza en uploads/style_refs/<style_id>/)
+    if not rutas_disco:
+        estilo_candidato = (
+            getattr(proyecto, "estilo_visual", None)
+            or getattr(proyecto, "estilo_legendario", None)
+            or ""
+        )
+        clave_estilo = str(estilo_candidato).replace("aleatorio_", "").replace("legendario_", "").strip()
+        if clave_estilo and clave_estilo != "propio":
+            refs_precargadas = get_style_reference_images(clave_estilo)
+            for ruta_web in refs_precargadas:
+                resuelta = _resolver_ruta_ref_local(ruta_web)
+                if resuelta and resuelta not in rutas_disco:
+                    rutas_disco.append(resuelta)
 
     if not rutas_disco:
         raise HTTPException(
@@ -726,8 +1165,11 @@ async def actualizar_firma_visual(
 
     # Actualizar campos individuales
     if datos.style_prompt is not None:
-        proyecto.style_prompt = datos.style_prompt
-        proyecto.system_prompt_maestro = datos.style_prompt
+        sp_nuevo = datos.style_prompt
+        if getattr(proyecto, "modo_creacion", "") == "propio" and esta_contaminado_bruguera(sp_nuevo):
+            sp_nuevo = get_style_tokens(getattr(proyecto, "estilo_visual", None) or "propio")
+        proyecto.style_prompt = sp_nuevo
+        proyecto.system_prompt_maestro = sp_nuevo
 
     if datos.tipo_trazo is not None:
         proyecto.tecnica_linea = datos.tipo_trazo
@@ -789,10 +1231,17 @@ async def obtener_firma_visual(
 
     asegurar_estilo_proyecto(proyecto, db)
 
+    es_modo_propio = (getattr(proyecto, "modo_creacion", "") == "propio")
     preset_info = None
-    estilo_id = getattr(proyecto, "estilo_visual", None) or getattr(proyecto, "estilo_legendario", None) or "mortadela_y_salchichon"
+    estilo_id = (
+        getattr(proyecto, "estilo_visual", None)
+        or (None if es_modo_propio else getattr(proyecto, "estilo_legendario", None))
+        or ("propio" if es_modo_propio else "mortadela_y_salchichon")
+    )
     clave_estilo = estilo_id.replace("aleatorio_", "").replace("legendario_", "")
-    if clave_estilo in LEGENDARY_PRESETS:
+
+    refs_estilo_propio: List[str] = []
+    if not es_modo_propio and clave_estilo in LEGENDARY_PRESETS:
         raw_preset = LEGENDARY_PRESETS[clave_estilo]
         preset_info = {
             "id": clave_estilo,
@@ -803,8 +1252,36 @@ async def obtener_firma_visual(
             "prompt_imagen": raw_preset.get("prompt_imagen", ""),
             "prompt_guion": raw_preset.get("prompt_guion", "")
         }
+    elif es_modo_propio or es_estilo_propio(clave_estilo):
+        bible_propia = get_style_bible(clave_estilo)
+        refs_estilo_propio = get_style_reference_images(clave_estilo)
+        if clave_estilo and clave_estilo != "propio":
+            preset_info = {
+                "id": clave_estilo,
+                "nombre": bible_propia.get("nombre_oficial") or clave_estilo.replace("_", " ").title(),
+                "subtitulo": bible_propia.get("referencia_cultural") or "Estilo Propio",
+                "escuela": "propio",
+                "icono": "",
+                "trigger_word": bible_propia.get("trigger_word", ""),
+                "positive_prefix": bible_propia.get("positive_prefix", ""),
+                "prompt_imagen": bible_propia.get("prompt_tokens", ""),
+                "prompt_guion": "",
+                "referencias": refs_estilo_propio,
+            }
 
-    num_refs = len(proyecto.imagenes_referencia or [])
+    imagenes_ref = list(proyecto.imagenes_referencia or [])
+    if not imagenes_ref and refs_estilo_propio:
+        imagenes_ref = refs_estilo_propio
+    num_refs = len(imagenes_ref)
+
+    style_prompt_resp = proyecto.style_prompt or proyecto.system_prompt_maestro
+    system_prompt_resp = proyecto.system_prompt_maestro
+    if es_modo_propio:
+        tokens_clean = get_style_tokens(clave_estilo)
+        if esta_contaminado_bruguera(style_prompt_resp):
+            style_prompt_resp = tokens_clean
+        if esta_contaminado_bruguera(system_prompt_resp):
+            system_prompt_resp = tokens_clean
 
     return FirmaVisualRespuesta(
         proyecto_id=proyecto.id,
@@ -813,10 +1290,10 @@ async def obtener_firma_visual(
         estilo_legendario=proyecto.estilo_legendario,
         estilo_visual=proyecto.estilo_visual,
         style_locked=proyecto.style_locked,
-        style_prompt=proyecto.style_prompt or proyecto.system_prompt_maestro,
-        system_prompt_maestro=proyecto.system_prompt_maestro,
+        style_prompt=style_prompt_resp,
+        system_prompt_maestro=system_prompt_resp,
         firma_visual_extraida=proyecto.firma_visual_extraida,
-        imagenes_referencia=proyecto.imagenes_referencia or [],
+        imagenes_referencia=imagenes_ref,
         num_referencias=num_refs,
         paleta_colores=proyecto.paleta_colores or [],
         tecnica_linea=proyecto.tecnica_linea,
@@ -957,6 +1434,90 @@ async def eliminar_referencias_firma(
     }
 
 
+@router.post("/{proyecto_id}/distill-cover-prompt")
+async def destilar_prompt_portada_proyecto(
+    proyecto_id: int,
+    usuario_actual: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Destila la sinopsis general del proyecto y sus personajes canónicos en un prompt visual
+    puro en inglés para FLUX.1. Nunca utiliza el resumen de un capítulo individual.
+    """
+    proyecto = db.query(Proyecto).filter(
+        Proyecto.id == proyecto_id,
+        Proyecto.id_usuario == usuario_actual.id
+    ).first()
+    if not proyecto:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado")
+
+    # Extraer sinopsis general (priorizar sinopsis_contraportada o sinopsis_general en guion_json)
+    sinopsis_base = ""
+    if proyecto.guion_json:
+        gj = proyecto.guion_json
+        if isinstance(gj, str):
+            try:
+                import json
+                gj = json.loads(gj)
+            except Exception:
+                gj = {}
+        if isinstance(gj, dict):
+            sinopsis_base = gj.get("sinopsis_contraportada") or gj.get("sinopsis_general") or gj.get("sinopsis") or ""
+
+    if not sinopsis_base:
+        sinopsis_base = proyecto.sinopsis or proyecto.premisa or ""
+
+    sinopsis_base = str(sinopsis_base).strip()
+    if len(sinopsis_base) < 15:
+        raise HTTPException(
+            status_code=400,
+            detail="El proyecto aún no tiene una sinopsis o premisa válida (mínimo 15 caracteres). Genera primero tu sinopsis en Guionista IA o escribe manualmente la escena de portada."
+        )
+
+    # Extraer personajes oficiales del proyecto
+    personajes_db = db.query(models.Personaje).filter(
+        models.Personaje.id_proyecto == proyecto_id
+    ).all()
+    personajes_lista = []
+    for p in personajes_db:
+        personajes_lista.append({
+            "nombre": p.nombre,
+            "rol": p.rol,
+            "descripcion_fisica": p.descripcion_fisica,
+            "adn_visual": getattr(p, "adn_visual", None),
+            "ropa_tipica": getattr(p, "ropa_tipica", None) or getattr(p, "vestimenta", None)
+        })
+
+    # Estilo visual activo
+    asegurar_estilo_proyecto(proyecto, db)
+    es_propio = (getattr(proyecto, "modo_creacion", "") == "propio")
+    estilo_id = (
+        getattr(proyecto, "estilo_visual", None)
+        or (None if es_propio else getattr(proyecto, "estilo_legendario", None))
+        or ("propio" if es_propio else "mortadela_y_salchichon")
+    )
+    style_tokens = get_style_tokens(estilo_id)
+    extra_sp = getattr(proyecto, "style_prompt", None) or getattr(proyecto, "system_prompt_maestro", None)
+    if extra_sp and not (es_propio and esta_contaminado_bruguera(extra_sp)):
+        if extra_sp.strip().lower() not in style_tokens.lower():
+            style_tokens = f"{style_tokens}, {extra_sp}" if style_tokens else extra_sp
+
+    from services.ai_orchestrator import construir_prompt_visual_ingles
+    prompt_destilado, telemetria_distil = construir_prompt_visual_ingles(
+        sinopsis_es=sinopsis_base,
+        estilo_tokens=style_tokens,
+        tipo="cover",
+        personajes=personajes_lista,
+        genero=getattr(proyecto, "genero", "") or "",
+    )
+
+    return {
+        "exito": True,
+        "prompt_destilado": prompt_destilado,
+        "ai_telemetry": telemetria_distil
+    }
+
+
 @router.post("/{proyecto_id}/generar-portada")
 async def generar_portada_proyecto(
     proyecto_id: int,
@@ -977,21 +1538,74 @@ async def generar_portada_proyecto(
     if not proyecto:
         raise HTTPException(status_code=404, detail="Proyecto no encontrado")
 
-    if not datos.prompt or len(datos.prompt.strip()) < 3:
-        raise HTTPException(status_code=400, detail="El prompt de portada es obligatorio.")
+    if not datos.prompt or len(datos.prompt.strip()) < 15:
+        raise HTTPException(
+            status_code=400,
+            detail="El prompt de portada debe tener al menos 15 caracteres descriptivos antes de generar."
+        )
 
-    # Mapeo de aspect ratio a dimensiones
+    # Mapeo de aspect ratio a dimensiones SDXL óptimas para ComfyUI Local
     ar_dims = {
-        "3:4": "768x1024",
-        "2:3": "768x1152",
-        "9:16": "576x1024",
+        "3:4": "832x1216",
+        "2:3": "832x1216",
+        "9:16": "768x1344",
         "1:1": "1024x1024",
+        "16:9": "1216x832",
     }
-    size_str = ar_dims.get(datos.aspect_ratio, "768x1024")
+    size_str = ar_dims.get(datos.aspect_ratio, "832x1216")
 
-    # Enrutamiento estricto a FreeLLMAPI (sin fallback silencioso a Pollinations)
+    import time
+    t_cover_start = time.time()
+
+    # Destilación pura en inglés sin títulos ni textos (evitar doble destilado si el usuario ya trae prompt destilado)
+    from services.ai_orchestrator import construir_prompt_visual_ingles, MANDATORY_SUFFIX
     from services.ai_router import generar_imagen_panel
-    res_raw = generar_imagen_panel(prompt=datos.prompt, size=size_str)
+
+    prompt_entrada = datos.prompt.strip()
+    if "purely visual illustration" in prompt_entrada.lower() and not ai_router.contiene_espanol(prompt_entrada):
+        prompt_destilado = prompt_entrada
+    else:
+        estilo_tokens = proyecto.style_prompt or proyecto.system_prompt_maestro or ""
+        prompt_destilado, _ = construir_prompt_visual_ingles(
+            sinopsis_es=prompt_entrada,
+            estilo_tokens=estilo_tokens,
+            tipo="cover",
+            genero=getattr(proyecto, "genero", "") or "",
+        )
+
+    # Identificar si el personaje principal tiene avatar guardado en disco
+    char_principal = db.query(models.Personaje).filter(
+        models.Personaje.id_proyecto == proyecto_id
+    ).order_by(models.Personaje.id.asc()).first()
+    char_img_path = None
+    if char_principal and char_principal.avatar_url:
+        cand_path = Path(char_principal.avatar_url.lstrip("/"))
+        if cand_path.exists():
+            char_img_path = str(cand_path)
+        else:
+            cand_backend = Path("backend") / char_principal.avatar_url.lstrip("/")
+            if cand_backend.exists():
+                char_img_path = str(cand_backend)
+
+    asegurar_estilo_proyecto(proyecto, db)
+    estilo_activo = (getattr(proyecto, "estilo_visual", None) or getattr(proyecto, "estilo_legendario", None) or "").strip()
+    for pref in ["aleatorio_", "legendario_"]:
+        estilo_activo = estilo_activo.replace(pref, "")
+    res_raw = generar_imagen_panel(
+        prompt=prompt_destilado,
+        prompt_negativo=(
+            "static standing portrait, mugshot, passport photo, frontal headshot looking at camera, "
+            "plain studio backdrop, giant floating head, disembodied head, collage, double exposure, "
+            "romantic embrace, close-up portrait, text, letters, typography, watermark"
+        ),
+        size=size_str,
+        proyecto_id=proyecto_id,
+        subdirectorio="portadas",
+        proyecto=proyecto,
+        estilo_id=estilo_activo or None,
+        character_image_path=char_img_path,
+        workflow_hint="facedetailer"
+    )
 
     # Guardar en disco en uploads/portadas/
     PORTADAS_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -1008,8 +1622,8 @@ async def generar_portada_proyecto(
                 f.write(img_bytes)
         elif isinstance(res_raw, str) and (res_raw.startswith("http://") or res_raw.startswith("https://")):
             import httpx
-            async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as http_client:
-                r = await http_client.get(res_raw)
+            with httpx.Client(timeout=30.0, follow_redirects=True) as http_client:
+                r = http_client.get(res_raw)
                 if r.status_code == 200:
                     with open(ruta_disco, "wb") as f:
                         f.write(r.content)
@@ -1024,12 +1638,26 @@ async def generar_portada_proyecto(
         if isinstance(res_raw, str) and (res_raw.startswith("http") or res_raw.startswith("data:")):
             ruta_web = res_raw
 
+    # Persistir URL de portada en el proyecto y guardar portada_base_url en meta.json
+    proyecto.portada_url = ruta_web
+    db.commit()
+    db.refresh(proyecto)
+    _guardar_meta_portada(proyecto_id, portada_base_url=ruta_web)
+
+    real_img_telemetry = ai_router.get_last_image_telemetry()
+    telemetria_img = {
+        "provider": real_img_telemetry.get("provider", "comfyui-local"),
+        "model": real_img_telemetry.get("model", os.getenv("COMFYUI_CHECKPOINT", "animagineXL40_v4Opt.safetensors")),
+        "latency_ms": max(1, int((time.time() - t_cover_start) * 1000))
+    }
+
     return {
         "exito": True,
         "portada_url": ruta_web,
         "imagen_url": ruta_web,
-        "prompt_usado": datos.prompt,
+        "prompt_usado": prompt_destilado,
         "aspect_ratio": datos.aspect_ratio,
+        "ai_telemetry": telemetria_img,
         "mensaje": "Portada oficial generada correctamente con tu Firma Visual."
     }
 
@@ -1190,8 +1818,11 @@ async def generar_imagen_vineta_panel(
     if not proyecto:
         raise HTTPException(status_code=404, detail="Proyecto no encontrado")
 
-    if not datos.prompt or len(datos.prompt.strip()) < 1:
-        raise HTTPException(status_code=400, detail="La descripción visual de la viñeta es obligatoria.")
+    if not datos.prompt or len(datos.prompt.strip()) < 15:
+        raise HTTPException(
+            status_code=400,
+            detail="La descripción visual de la viñeta debe tener al menos 15 caracteres para generar una ilustración coherente."
+        )
 
     # 1. Integridad relacional get_or_create
     capitulo, pagina, vineta = _get_or_create_capitulo_pagina_vineta(
@@ -1202,83 +1833,347 @@ async def generar_imagen_vineta_panel(
         vineta_num=datos.vineta_num
     )
 
-    # 2. Mapeo de Aspect Ratio a resoluciones
+    # 2. Mapeo de Aspect Ratio a resoluciones SDXL nativas
     AR_DIMS = {
         "1:1":  "1024x1024",
-        "16:9": "1024x576",
-        "4:3":  "1024x768",
-        "3:4":  "768x1024",
-        "9:16": "576x1024",
+        "16:9": "1216x832",
+        "4:3":  "1152x896",
+        "3:4":  "832x1216",
+        "9:16": "768x1344",
     }
     size_str = AR_DIMS.get(datos.aspect_ratio, "1024x1024")
 
-    # A. Mapeo de plano de cámara a inglés
+    # A. Mapeo doble robusto de Encuadre (datos.plano) + Ángulo / Punto de Vista (datos.angulo) a inglés SDXL
     planos_map = {
-        "Plano General (Wide Shot)": "wide establishing shot",
-        "Plano general": "wide establishing shot",
-        "Plano Entero (Full Shot)": "full body shot",
-        "Plano entero": "full body shot",
-        "Plano Medio (Medium Shot)": "medium shot",
-        "Plano medio": "medium shot",
-        "Primer Plano (Close-up)": "close-up shot",
-        "Primer plano": "close-up shot",
-        "Plano Detalle (Detail Shot)": "macro detail shot",
-        "Plano detalle": "macro detail shot",
-        "Vista Cenital (Bird's Eye)": "overhead top-down shot",
-        "Vista cenital": "overhead top-down shot",
-        "Contrapicado (Low Angle)": "dramatic low angle shot",
-        "Contrapicado": "dramatic low angle shot",
-        "Plano Holandés (Dutch Angle)": "dynamic tilted dutch angle shot",
-        "Plano holandés": "dynamic tilted dutch angle shot"
+        "gran plano general (gpg)": "extreme wide establishing shot, vast landscape, full scene",
+        "gran plano general": "wide establishing shot, full scene",
+        "plano general (pg)": "wide establishing shot, full scene",
+        "plano general (wide shot)": "wide establishing shot, full scene",
+        "plano general": "wide establishing shot, full scene",
+        "wide shot": "wide establishing shot, full scene",
+        "plano entero (pe)": "full body shot",
+        "plano entero (full shot)": "full body shot",
+        "plano entero": "full body shot",
+        "plano americano (3/4)": "american cowboy three-quarter shot",
+        "plano americano": "american cowboy three-quarter shot",
+        "plano medio (pm)": "medium shot",
+        "plano medio (medium shot)": "medium shot",
+        "plano medio": "medium shot",
+        "plano medio corto (pmc)": "medium close-up chest-up shot",
+        "plano medio corto": "medium close-up chest-up shot",
+        "primer plano (pp)": "close-up shot",
+        "primer plano (close-up)": "close-up shot",
+        "primer plano": "close-up shot",
+        "primerísimo primer plano (ppp)": "extreme close-up face shot",
+        "primerisimo primer plano (ppp)": "extreme close-up face shot",
+        "primerísimo primer plano": "extreme close-up face shot",
+        "plano detalle (pd)": "macro detail shot",
+        "plano detalle (detail shot)": "macro detail shot",
+        "plano detalle": "macro detail shot",
+        "vista cenital (bird's eye)": "overhead top-down shot",
+        "vista cenital": "overhead top-down shot",
+        "contrapicado (low angle)": "dramatic low angle shot",
+        "contrapicado": "dramatic low angle shot",
+        "plano holandés (dutch angle)": "dynamic tilted dutch angle shot",
+        "plano holandés": "dynamic tilted dutch angle shot",
     }
-    plano_camara = datos.plano or "Plano medio"
-    plano_en = planos_map.get(datos.plano) or planos_map.get(plano_camara) or "medium shot"
+    angulos_map = {
+        "normal (nivel de ojos)": "",
+        "normal": "",
+        "objetivo": "",
+        "picado": "high angle shot looking down",
+        "contrapicado": "low angle shot looking up",
+        "cenital (desde arriba)": "overhead bird's-eye top-down shot",
+        "cenital": "overhead bird's-eye top-down shot",
+        "nadir (desde abajo)": "extreme low angle worm's-eye nadir shot looking straight up",
+        "nadir": "extreme low angle worm's-eye nadir shot looking straight up",
+        "plano holandés (inclinado)": "dynamic tilted dutch angle shot",
+        "plano holandes (inclinado)": "dynamic tilted dutch angle shot",
+        "plano holandés": "dynamic tilted dutch angle shot",
+        "subjetivo (pov)": "first-person POV subjective camera perspective",
+        "subjetivo": "first-person POV subjective camera perspective",
+        "pov": "first-person POV subjective camera perspective",
+    }
+
+    plano_camara = (datos.plano or "Plano medio").strip()
+    plano_norm = plano_camara.lower()
+    if plano_norm in planos_map:
+        encuadre_en = planos_map[plano_norm]
+    elif "gran plano general" in plano_norm or "(gpg)" in plano_norm:
+        encuadre_en = "extreme wide establishing shot, vast landscape, full scene"
+    elif "plano general" in plano_norm or "(pg)" in plano_norm or "wide" in plano_norm:
+        encuadre_en = "wide establishing shot, full scene"
+    elif "plano americano" in plano_norm or "3/4" in plano_norm:
+        encuadre_en = "american cowboy three-quarter shot"
+    elif "plano entero" in plano_norm or "(pe)" in plano_norm or "full shot" in plano_norm or "full body" in plano_norm:
+        encuadre_en = "full body shot"
+    elif "plano medio corto" in plano_norm or "(pmc)" in plano_norm:
+        encuadre_en = "medium close-up chest-up shot"
+    elif "primerísimo" in plano_norm or "primerisimo" in plano_norm or "(ppp)" in plano_norm:
+        encuadre_en = "extreme close-up face shot"
+    elif "primer plano" in plano_norm or "(pp)" in plano_norm or "close-up" in plano_norm or "closeup" in plano_norm:
+        encuadre_en = "close-up shot"
+    elif "detalle" in plano_norm or "(pd)" in plano_norm or "detail" in plano_norm or "macro" in plano_norm:
+        encuadre_en = "macro detail shot"
+    elif "cenital" in plano_norm or "bird" in plano_norm or "overhead" in plano_norm:
+        encuadre_en = "overhead top-down shot"
+    elif "contrapicado" in plano_norm or "low angle" in plano_norm:
+        encuadre_en = "dramatic low angle shot"
+    elif "holand" in plano_norm or "dutch" in plano_norm:
+        encuadre_en = "dynamic tilted dutch angle shot"
+    else:
+        encuadre_en = "medium shot"
+
+    angulo_raw = (getattr(datos, "angulo", None) or "").strip()
+    angulo_norm = angulo_raw.lower()
+    angulo_en = ""
+    if angulo_norm:
+        if angulo_norm in angulos_map:
+            angulo_en = angulos_map[angulo_norm]
+        elif "contrapicado" in angulo_norm or "low angle" in angulo_norm:
+            angulo_en = "low angle shot looking up"
+        elif "picado" in angulo_norm or "high angle" in angulo_norm:
+            angulo_en = "high angle shot looking down"
+        elif "cenital" in angulo_norm or "arriba" in angulo_norm or "overhead" in angulo_norm:
+            angulo_en = "overhead bird's-eye top-down shot"
+        elif "nadir" in angulo_norm or "abajo" in angulo_norm:
+            angulo_en = "extreme low angle worm's-eye nadir shot looking straight up"
+        elif "holand" in angulo_norm or "inclinad" in angulo_norm or "dutch" in angulo_norm:
+            angulo_en = "dynamic tilted dutch angle shot"
+        elif "subjetiv" in angulo_norm or "pov" in angulo_norm:
+            angulo_en = "first-person POV subjective camera perspective"
+
+    if angulo_en and angulo_en.lower() not in encuadre_en.lower():
+        plano_en = f"{encuadre_en}, {angulo_en}"
+    else:
+        plano_en = encuadre_en
+
     descripcion_escena = datos.prompt.strip()
 
-    # B. Extracción y Anclajes de Personajes Activos (ADN Visual Inmutable)
+    # Detectar si la descripción menciona explícitamente cambio de ropa o desnudo para NO inyectar ropa_tipica contradictoria
+    import re as _re_vineta
+    omite_ropa_tipica = bool(_re_vineta.search(
+        r"(cambi[aá]ndose|desnud|sin\s+ropa|en\s+ropa\s+interior|\bnude\b|\bnaked\b|\bundress)",
+        descripcion_escena,
+        flags=_re_vineta.IGNORECASE,
+    ))
+
+    # B. Extracción y Anclajes de Personajes Activos (ADN Visual en inglés)
     anclajes_personajes = []
     nombres_personajes = []
+    personajes_activos = []  # lista de tuplas (Personaje, desc_en)
     if datos.personajes_ids:
         personajes_db = db.query(models.Personaje).filter(
             models.Personaje.id.in_(datos.personajes_ids),
             models.Personaje.id_proyecto == proyecto_id
         ).all()
-        for p in personajes_db:
+        # Preservar el orden en que el usuario seleccionó los personajes
+        mapa_chars = {p.id: p for p in personajes_db}
+        personajes_ordenados = [mapa_chars[pid] for pid in datos.personajes_ids if pid in mapa_chars]
+        for p in personajes_ordenados:
             nombres_personajes.append(p.nombre)
             # Usar adn_visual si existe; si no, limpiar descripción física
             raw_dna = (p.adn_visual or p.descripcion_fisica or "character").strip()
             # Eliminar duplicados del nombre si ya viene como prefijo en el ADN
             if raw_dna.lower().startswith(p.nombre.lower()):
                 raw_dna = raw_dna[len(p.nombre):].lstrip(": -")
-            ropa = (p.ropa_tipica or getattr(p, "vestimenta", None) or "casual clothes").strip()
-            if "wearing " in raw_dna.lower():
-                anclajes_personajes.append(f"{p.nombre} ({raw_dna})")
-            else:
-                anclajes_personajes.append(f"{p.nombre} ({raw_dna}, wearing {ropa})")
 
-    # C. Traducción y Condensación Semántica al Inglés (< 400 chars)
+            if omite_ropa_tipica:
+                # Eliminar menciones de vestimenta y accesorios del ADN (blouse, shirt, dress, boots, basket, etc.)
+                # para que la calibración de visión no vuelva a vestir al personaje
+                sin_wearing = _re_vineta.sub(
+                    r",?\s*\bwearing\b[^,.;]*",
+                    "",
+                    raw_dna,
+                    flags=_re_vineta.IGNORECASE,
+                )
+                patron_ropa_residual = _re_vineta.compile(
+                    r"\b(blouse|blouses|shirt|shirts|dress|dresses|skirt|skirts|pinafore|apron|aprons|"
+                    r"cloak|cloaks|cape|capes|tunic|tunics|robe|robes|trousers|pants|boots|boot|"
+                    r"basket|baskets|jar|jars|armor|armour|coat|coats|vest|jacket|hat|scarf|belt|"
+                    r"camisa|blusa|vestido|falda|delantal|capa|túnica|tunica|pantalones|botas|cesta|armadura|abrigo)\b",
+                    flags=_re_vineta.IGNORECASE,
+                )
+                segmentos_limpios = []
+                for seg in _re_vineta.split(r"[,;]", sin_wearing):
+                    seg_trim = seg.strip(" .")
+                    if not seg_trim:
+                        continue
+                    if patron_ropa_residual.search(seg_trim):
+                        continue
+                    segmentos_limpios.append(seg_trim)
+                desc_personaje = ", ".join(segmentos_limpios).strip(" ,.") or "character"
+            else:
+                ropa = (p.ropa_tipica or getattr(p, "vestimenta", None) or "casual clothes").strip()
+                if "wearing " in raw_dna.lower():
+                    desc_personaje = raw_dna
+                else:
+                    desc_personaje = f"{raw_dna}, wearing {ropa}"
+
+            # Traducción automática al inglés si contiene español (SIN pasar plano_en y protegiendo el nombre propio)
+            if ai_router.contiene_espanol(desc_personaje):
+                trad_char = ai_router.optimizar_descripcion_escena_con_llm(
+                    texto_escena_es=desc_personaje,
+                    personajes_info=[p.nombre],
+                )
+                if not trad_char or ai_router.contiene_espanol(trad_char):
+                    trad_char = ai_router.traducir_escena_asistida(
+                        trad_char or desc_personaje,
+                        nombres_protegidos=[p.nombre]
+                    )
+                desc_personaje = ai_router._limpiar_relleno_y_planos_prompt(trad_char or desc_personaje, quitar_planos=True)
+
+            # Evitar repetir el nombre del personaje dos veces dentro de su descriptor compacto
+            if desc_personaje.lower().startswith(p.nombre.lower()):
+                desc_personaje = desc_personaje[len(p.nombre):].lstrip(": ,-")
+            desc_personaje = ai_router._sanitizar_anti_subvinetas(desc_personaje, inyectar_si_falta=False)
+            max_char_desc = 120 if len(datos.personajes_ids) == 1 else (68 if len(datos.personajes_ids) == 2 else 48)
+            if len(desc_personaje) > max_char_desc:
+                desc_personaje = desc_personaje[:max_char_desc].rsplit(",", 1)[0].strip(" ,.") or desc_personaje[:max_char_desc].strip(" ,.")
+
+            anclajes_personajes.append(f"{p.nombre} ({desc_personaje})")
+            personajes_activos.append((p, desc_personaje))
+
+    # C. Traducción y Condensación Semántica al Inglés preservando nombres propios y sin sub-viñetas
     scene_action_en = ai_router.optimizar_descripcion_escena_con_llm(
         texto_escena_es=datos.prompt,
-        personajes_info=nombres_personajes
+        personajes_info=nombres_personajes,
+        plano_en=plano_en
     )
 
-    # Fallback de seguridad: si scene_action_en sigue en español, forzar traducción asistida
+    # Fallback de seguridad: si scene_action_en sigue en español, forzar traducción asistida protegiendo nombres propios
     if ai_router.contiene_espanol(scene_action_en):
-        scene_action_en = ai_router.traducir_escena_asistida(scene_action_en)
+        scene_action_en = ai_router.traducir_escena_asistida(
+            scene_action_en,
+            nombres_protegidos=nombres_personajes
+        )
+    scene_action_en = ai_router._limpiar_relleno_y_planos_prompt(scene_action_en, quitar_planos=True)
+    scene_action_en = ai_router._sanitizar_anti_subvinetas(scene_action_en, inyectar_si_falta=False)
 
-    # D. Inyección de Tokens de la Biblia de Estilos (style_bibles.json)
-    estilo_id = getattr(proyecto, "estilo_visual", None) or getattr(proyecto, "estilo_legendario", None) or "mortadela_y_salchichon"
+    # D. Inyección de Tokens de la Biblia de Estilos (style_bibles.json o estilo propio) sin etiquetas de split-panel
+    asegurar_estilo_proyecto(proyecto, db)
+    es_propio = (getattr(proyecto, "modo_creacion", "") == "propio")
+    estilo_id = (
+        getattr(proyecto, "estilo_visual", None)
+        or (None if es_propio else getattr(proyecto, "estilo_legendario", None))
+        or ("propio" if es_propio else "mortadela_y_salchichon")
+    )
     style_tokens = get_style_tokens(estilo_id)
-    if getattr(proyecto, "style_prompt", None):
-        style_tokens = f"{style_tokens}, {proyecto.style_prompt}"
-    elif getattr(proyecto, "system_prompt_maestro", None):
-        style_tokens = f"{style_tokens}, {proyecto.system_prompt_maestro}"
+    extra_sp = getattr(proyecto, "style_prompt", None) or getattr(proyecto, "system_prompt_maestro", None)
+    if extra_sp and not (es_propio and esta_contaminado_bruguera(extra_sp)):
+        if extra_sp.strip().lower() not in style_tokens.lower():
+            style_tokens = f"{style_tokens}, {extra_sp}" if style_tokens else extra_sp
+    style_tokens = ai_router._sanitizar_anti_subvinetas(style_tokens, inyectar_si_falta=True)
 
-    # E. Semilla Coordinada (Seed Clustering)
+    # D2. Motor Iceberg Parte 1 (Bloqueo estricto de número de personajes) y Parte 2 (Proporciones adultas)
+    bloque_conteo = ""
+    bloques_neg_vineta = []
+    n_personajes = len(personajes_activos)
+    if n_personajes == 1:
+        char_obj, char_desc_en = personajes_activos[0]
+        genero_char = detectar_genero_personaje(char_obj, char_desc_en)
+        if genero_char == "female":
+            bloque_conteo = "1girl, solo, single character"
+        elif genero_char == "male":
+            bloque_conteo = "1boy, solo, single character"
+        else:
+            bloque_conteo = "solo, single character"
+
+        menciona_grupo_o_abrazo = bool(_re_vineta.search(
+            r"\b(multitud|crowd|guardias|abrazo)\b",
+            descripcion_escena,
+            flags=_re_vineta.IGNORECASE,
+        ))
+        if not menciona_grupo_o_abrazo:
+            bloques_neg_vineta.append(SOLO_ANTI_CLONE_NEGATIVE)
+    elif n_personajes == 2:
+        g1 = detectar_genero_personaje(personajes_activos[0][0], personajes_activos[0][1])
+        g2 = detectar_genero_personaje(personajes_activos[1][0], personajes_activos[1][1])
+        if {g1, g2} == {"male", "female"}:
+            bloque_conteo = "1boy and 1girl, two distinct characters"
+        elif g1 == "male" and g2 == "male":
+            bloque_conteo = "2boys, two distinct characters"
+        elif g1 == "female" and g2 == "female":
+            bloque_conteo = "2girls, two distinct characters"
+        else:
+            bloque_conteo = "2 people, two distinct characters"
+        bloques_neg_vineta.append(PAIR_ANTI_CLONE_NEGATIVE)
+
+    es_plano_cuerpo = (
+        any(k in plano_norm for k in (
+            "plano entero", "(pe)", "full shot", "full body",
+            "plano americano", "3/4",
+            "plano general", "(pg)", "(gpg)", "wide",
+        ))
+        or (
+            datos.aspect_ratio == "3:4"
+            and not any(k in plano_norm for k in ("primerísimo", "primerisimo", "(ppp)", "detalle", "(pd)", "macro"))
+        )
+    )
+    bloque_proporciones = ""
+    if (not es_estilo_caricatura_o_chibi(estilo_id)) and es_plano_cuerpo:
+        bloque_proporciones = ADULT_PROPORTIONS_POSITIVE
+        bloques_neg_vineta.append(ADULT_PROPORTIONS_NEGATIVE)
+
+    prompt_negativo_vineta = ", ".join(bloques_neg_vineta) if bloques_neg_vineta else None
+
+    # Balanceo de presupuesto CLIP SDXL en modo local (680 chars) con prioridad absoluta para scene_action_en (>= 340 chars íntegros)
+    es_modo_local = (ai_router.get_ai_provider_mode() == "local")
+    limite_longitud = 680 if es_modo_local else 1800
+    if es_modo_local:
+        max_style = 125 if anclajes_personajes else 175
+        if len(style_tokens) > max_style:
+            sufijo_single = "single scene illustration, full bleed"
+            base_style = style_tokens.replace(sufijo_single, "").strip(" ,.")
+            corte_base = max(40, max_style - len(sufijo_single) - 2)
+            base_rec = base_style[:corte_base].rsplit(",", 1)[0].strip(" ,.") or base_style[:corte_base].strip(" ,.")
+            style_tokens = f"{base_rec}, {sufijo_single}" if base_rec else sufijo_single
+
+        # Reservar al menos 340 caracteres íntegros para la escena/acción del usuario (jamás amputar la acción)
+        max_action = max(340, 420 if not anclajes_personajes else 360)
+        if len(scene_action_en) > max_action:
+            scene_action_en = (
+                scene_action_en[:max_action].rsplit(",", 1)[0].strip(" ,.")
+                or scene_action_en[:max_action].rsplit(" ", 1)[0].strip(" ,.")
+            )
+
+        # Ajustar el ADN de personajes al espacio restante dentro de los 680 chars para que scene_action_en nunca se recorte
+        if anclajes_personajes:
+            fijo_len = (
+                len(style_tokens)
+                + len(bloque_conteo)
+                + len(plano_en)
+                + len(bloque_proporciones)
+                + len(scene_action_en)
+                + 40
+            )
+            espacio_personajes = max(60, limite_longitud - fijo_len)
+            por_personaje = max(36, espacio_personajes // len(anclajes_personajes))
+            anclajes_recortados = []
+            for anch in anclajes_personajes:
+                if len(anch) > por_personaje:
+                    rec = anch[: max(24, por_personaje - 1)].rsplit(",", 1)[0].strip(" ,.") or anch[: max(24, por_personaje - 1)].strip(" ,.")
+                    if "(" in rec and not rec.endswith(")"):
+                        rec = rec.rstrip(" ,.") + ")"
+                    anclajes_recortados.append(rec)
+                else:
+                    anclajes_recortados.append(anch)
+            anclajes_personajes = anclajes_recortados
+
+    # E. Semilla Coordinada numérica para KSampler (NO inyectar como texto en el prompt)
     seed_final = datos.seed if datos.seed is not None else ((proyecto_id * 1000) + (datos.pagina_num * 100) + datos.vineta_num)
 
-    # F. Ensamblado Maestro Jerárquico (Acción + Personajes Espaciales + Cámara + Inhibidor + Estilo + Variación)
-    partes_prompt = [scene_action_en.rstrip('.')]
+    # F. Ensamblado Maestro SDXL CLIP: Estilo -> Conteo estricto -> Plano -> Proporciones adultas -> Acción -> Personajes compactos
+    partes_prompt = []
+    if style_tokens:
+        partes_prompt.append(style_tokens.rstrip('.'))
+    if bloque_conteo:
+        partes_prompt.append(bloque_conteo)
+
+    partes_prompt.append(plano_en)
+    if bloque_proporciones:
+        partes_prompt.append(bloque_proporciones)
+    partes_prompt.append(scene_action_en.rstrip('.'))
 
     # Aislamiento espacial multi-personaje con desduplicación inteligente
     if anclajes_personajes:
@@ -1288,7 +2183,6 @@ async def generar_imagen_vineta_panel(
         ])
 
         if tiene_posicion_espacial or len(anclajes_personajes) == 1:
-            # Si el texto de la acción ya delimita las posiciones de los personajes, evitar duplicar prefijos espaciales
             partes_prompt.append(f"Characters in panel: {'; '.join(anclajes_personajes)}")
         elif len(anclajes_personajes) == 2:
             partes_prompt.append(f"Characters in panel: On the left: {anclajes_personajes[0]}. On the right: {anclajes_personajes[1]}")
@@ -1300,27 +2194,24 @@ async def generar_imagen_vineta_panel(
                 bloque_pos.append(f"{pos}: {anch}")
             partes_prompt.append(f"Characters in panel: {'. '.join(bloque_pos)}")
 
-    partes_prompt.append(plano_en)
-
-    # Supresión estricta de sombreado realista y texturas 3D en planos medios y primeros planos
+    # Supresión de sombreado realista solo para estilos planos / escuela Bruguera
     plano_camara_lower = plano_camara.lower()
-    if any(k in plano_camara_lower for k in ["medio", "primer", "medium", "close-up", "closeup"]):
-        partes_prompt.append("clean 2D comic art, flat colors, no cross-hatching, no realistic skin textures, traditional comic album illustration")
-
-    if style_tokens:
-        partes_prompt.append(style_tokens)
-    partes_prompt.append(f"variation seed {seed_final}")
+    es_estilo_plano_bruguera = any(k in (estilo_id or "").lower() for k in ["mortadela", "superperez", "bruguera"])
+    if es_estilo_plano_bruguera and any(k in plano_camara_lower for k in ["medio", "primer", "medium", "close-up", "closeup"]):
+        partes_prompt.append("clean 2D flat colors, no cross-hatching, single scene illustration, full bleed")
 
     prompt_ensamblado = ". ".join([p.strip() for p in partes_prompt if p.strip()]) + "."
-    
-    # G. Guardrail Estricto de Longitud (<= 1800 caracteres)
-    prompt_final = asegurar_longitud_prompt(prompt_ensamblado, limite_max=1800)
+
+    # G. Guardrail Estricto de Longitud (680 chars en modo local para ventana CLIP SDXL; 1800 en cloud)
+    prompt_final = asegurar_longitud_prompt(prompt_ensamblado, limite_max=limite_longitud)
 
     # H. Auditoría en Terminal y Persistencia
     print("\n" + "="*70)
     print(f">>> [FLUX.1 INFERENCE] PROMPT FINAL COMPILADO (Longitud: {len(prompt_final)} chars):")
     print(prompt_final)
     print(f">>> ESTILO ACTIVO: {estilo_id} | SEED: {seed_final} | PERSONAJES: {nombres_personajes}")
+    if prompt_negativo_vineta:
+        print(f">>> NEGATIVO ICEBERG: {prompt_negativo_vineta}")
     print("="*70 + "\n")
     logger.info(f">>> [FLUX.1 INFERENCE] PROMPT FINAL COMPILADO (Longitud: {len(prompt_final)} chars):\n{prompt_final}")
 
@@ -1332,16 +2223,53 @@ async def generar_imagen_vineta_panel(
         vineta.dialogo = datos.dialogo
     db.commit()
 
-    # 6. Generación con FLUX.1 Dev
+    # Identificar si el primer personaje seleccionado tiene avatar guardado en disco
+    char_img_path = None
+    if datos.personajes_ids:
+        primer_char = db.query(models.Personaje).filter(
+            models.Personaje.id == datos.personajes_ids[0],
+            models.Personaje.id_proyecto == proyecto_id
+        ).first()
+        if primer_char and primer_char.avatar_url:
+            cand = Path(primer_char.avatar_url.lstrip("/"))
+            if cand.exists():
+                char_img_path = str(cand)
+            else:
+                cand_b = Path("backend") / primer_char.avatar_url.lstrip("/")
+                if cand_b.exists():
+                    char_img_path = str(cand_b)
+
+    pose_id = getattr(datos, "pose_id", None)
+    controlnet_mode = getattr(datos, "controlnet_mode", "openpose") or "openpose"
+
+    # 6. Generación con motor gráfico local ComfyUI y telemetría blindada
+    import time
+    t_start = time.time()
+
     try:
+        t_cover_start = time.time()
         res_raw = ai_router.generar_imagen_panel(
             prompt=prompt_final,
             size=size_str,
             proyecto_id=proyecto_id,
             seed=seed_final,
             subdirectorio="vinetas",
-            proyecto=proyecto
+            proyecto=proyecto,
+            estilo_id=estilo_id,
+            character_image_path=char_img_path,
+            pose_path=pose_id,
+            controlnet_mode=controlnet_mode,
+            num_personajes=len(datos.personajes_ids or []),
+            lora_strength_override=getattr(datos, "lora_strength_override", None),
+            prompt_negativo=prompt_negativo_vineta,
         )
+        latency_ms = max(1, int((time.time() - t_start) * 1000))
+        real_vin_telemetry = ai_router.get_last_image_telemetry()
+        telemetria_img = {
+            "provider": real_vin_telemetry.get("provider", "comfyui-local"),
+            "model": real_vin_telemetry.get("model", os.getenv("COMFYUI_CHECKPOINT", "animagineXL40_v4Opt.safetensors")),
+            "latency_ms": latency_ms
+        }
     except HTTPException as http_exc:
         msg = http_exc.detail if isinstance(http_exc.detail, str) else str(http_exc.detail)
         raise HTTPException(
@@ -1354,7 +2282,7 @@ async def generar_imagen_vineta_panel(
         )
     except Exception as exc:
         raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={
                 "mensaje": str(exc),
                 "detail": str(exc),
@@ -1437,7 +2365,8 @@ async def generar_imagen_vineta_panel(
         "vineta_num": datos.vineta_num,
         "plano": plano_camara,
         "seed": seed_final,
-        "vineta_id": vineta.id
+        "vineta_id": vineta.id,
+        "ai_telemetry": telemetria_img
     }
 
 
@@ -1449,6 +2378,13 @@ async def guardar_vineta_datos(
     db: Session = Depends(get_db)
 ):
     """Guarda o actualiza manualmente la imagen o metadatos de una viñeta."""
+    proyecto = db.query(Proyecto).filter(
+        Proyecto.id == proyecto_id,
+        Proyecto.id_usuario == usuario_actual.id
+    ).first()
+    if not proyecto:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado")
+
     capitulo, pagina, vineta = _get_or_create_capitulo_pagina_vineta(
         db=db,
         proyecto_id=proyecto_id,
@@ -1508,7 +2444,12 @@ async def listar_vinetas_proyecto(
         raise HTTPException(status_code=404, detail="Proyecto no encontrado")
 
     vinetas = (
-        db.query(Vineta, Pagina.numero.label("pagina_num"), Capitulo.numero.label("capitulo_num"))
+        db.query(
+            Vineta,
+            Pagina.numero.label("pagina_num"),
+            Capitulo.numero.label("capitulo_num"),
+            Capitulo.id.label("capitulo_id"),
+        )
         .join(Pagina, Vineta.id_pagina == Pagina.id)
         .join(Capitulo, Pagina.id_capitulo == Capitulo.id)
         .filter(Capitulo.id_proyecto == proyecto_id)
@@ -1517,9 +2458,11 @@ async def listar_vinetas_proyecto(
     )
 
     resultado = []
-    for vin, pag_num, cap_num in vinetas:
+    for vin, pag_num, cap_num, cap_id in vinetas:
         resultado.append({
             "id": vin.id,
+            "proyecto_id": proyecto_id,
+            "capitulo_id": cap_id,
             "capitulo_num": cap_num,
             "pagina_num": pag_num,
             "vineta_num": vin.numero_vineta or 1,
@@ -1531,6 +2474,262 @@ async def listar_vinetas_proyecto(
         })
 
     return resultado
+
+
+def _asegurar_estructura_guion_json(capitulo, pagina_num: int, vineta_num: int = 1):
+    """
+    Asegura que Capitulo.guion_json contenga al menos `pagina_num` escenas y que la página
+    tenga al menos `vineta_num` viñetas sin sobrescribir imágenes ni descripciones existentes.
+    """
+    import json
+    guion_data = {}
+    if capitulo.guion_json:
+        if isinstance(capitulo.guion_json, str):
+            try:
+                guion_data = json.loads(capitulo.guion_json)
+            except Exception:
+                guion_data = {}
+        elif isinstance(capitulo.guion_json, dict):
+            guion_data = dict(capitulo.guion_json)
+
+    if not isinstance(guion_data, dict):
+        guion_data = {}
+
+    escenas = guion_data.get("escenas")
+    if not isinstance(escenas, list):
+        escenas = list(guion_data.get("paginas") or [])
+    else:
+        escenas = [dict(e) if isinstance(e, dict) else {"numero_pagina": i + 1, "vinetas": []} for i, e in enumerate(escenas)]
+
+    while len(escenas) < pagina_num:
+        escenas.append({
+            "numero_pagina": len(escenas) + 1,
+            "tipo_layout": "standard",
+            "vinetas": [
+                {
+                    "numero": 1,
+                    "angulo_camara": "Plano medio",
+                    "descripcion_visual": "",
+                    "dialogo": ""
+                }
+            ]
+        })
+
+    pag_idx = pagina_num - 1
+    vinetas_list = escenas[pag_idx].get("vinetas")
+    if not isinstance(vinetas_list, list):
+        vinetas_list = []
+    else:
+        vinetas_list = [dict(v) if isinstance(v, dict) else {"numero": i + 1} for i, v in enumerate(vinetas_list)]
+
+    while len(vinetas_list) < vineta_num:
+        vinetas_list.append({
+            "numero": len(vinetas_list) + 1,
+            "angulo_camara": "Plano medio",
+            "descripcion_visual": "",
+            "dialogo": ""
+        })
+
+    escenas[pag_idx]["vinetas"] = vinetas_list
+    guion_data["escenas"] = escenas
+    capitulo.guion_json = guion_data
+
+
+@router.post("/{proyecto_id}/capitulos/{capitulo_id}/paginas", status_code=status.HTTP_201_CREATED)
+async def crear_pagina_manual_capitulo(
+    proyecto_id: int,
+    capitulo_id: int,
+    usuario_actual: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Crea manualmente una nueva página en el capítulo activo (con su Viñeta 1 inicial)
+    y sincroniza Capitulo.guion_json para que PanelArtStudio refleje la estructura al instante.
+    """
+    from database.models import Capitulo, Pagina, Vineta
+
+    proyecto = db.query(Proyecto).filter(
+        Proyecto.id == proyecto_id,
+        Proyecto.id_usuario == usuario_actual.id
+    ).first()
+    if not proyecto:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado")
+
+    capitulo = db.query(Capitulo).filter(
+        Capitulo.id == capitulo_id,
+        Capitulo.id_proyecto == proyecto_id
+    ).first()
+    if not capitulo:
+        raise HTTPException(status_code=404, detail="Capítulo no encontrado")
+
+    max_pag_db = (
+        db.query(func.max(Pagina.numero))
+        .filter(Pagina.id_capitulo == capitulo.id)
+        .scalar()
+        or 0
+    )
+    max_pag_guion = 0
+    if isinstance(capitulo.guion_json, dict):
+        esc = capitulo.guion_json.get("escenas") or capitulo.guion_json.get("paginas") or []
+        if isinstance(esc, list):
+            max_pag_guion = len(esc)
+
+    nuevo_numero = max(int(max_pag_db), int(max_pag_guion)) + 1
+
+    nueva_pagina = Pagina(
+        id_capitulo=capitulo.id,
+        numero=nuevo_numero,
+        layout_template="standard"
+    )
+    db.add(nueva_pagina)
+    db.flush()
+
+    vineta_inicial = Vineta(
+        id_pagina=nueva_pagina.id,
+        numero_vineta=1,
+        plano="Plano medio",
+        descripcion_escena="",
+        dialogo="",
+        width=200.0,
+        height=200.0
+    )
+    db.add(vineta_inicial)
+
+    _asegurar_estructura_guion_json(capitulo, pagina_num=nuevo_numero, vineta_num=1)
+
+    db.commit()
+    db.refresh(nueva_pagina)
+    db.refresh(vineta_inicial)
+
+    paginas_actualizadas = (
+        db.query(Pagina)
+        .filter(Pagina.id_capitulo == capitulo.id)
+        .order_by(Pagina.numero.asc())
+        .all()
+    )
+
+    return {
+        "id": nueva_pagina.id,
+        "id_capitulo": capitulo.id,
+        "capitulo_num": capitulo.numero,
+        "numero": nueva_pagina.numero,
+        "orden": nueva_pagina.numero,
+        "layout_template": nueva_pagina.layout_template,
+        "vinetas": [
+            {
+                "id": vineta_inicial.id,
+                "id_pagina": nueva_pagina.id,
+                "numero_vineta": vineta_inicial.numero_vineta,
+                "orden": vineta_inicial.numero_vineta,
+                "plano": vineta_inicial.plano,
+            }
+        ],
+        "paginas": [
+            {
+                "id": p.id,
+                "id_capitulo": p.id_capitulo,
+                "numero": p.numero,
+                "orden": p.numero,
+                "layout_template": p.layout_template,
+            }
+            for p in paginas_actualizadas
+        ],
+    }
+
+
+@router.post("/{proyecto_id}/paginas/{pagina_id}/vinetas", status_code=status.HTTP_201_CREATED)
+async def crear_vineta_manual_pagina(
+    proyecto_id: int,
+    pagina_id: int,
+    usuario_actual: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Crea manualmente una nueva viñeta al final de la página activa y sincroniza Capitulo.guion_json.
+    """
+    from database.models import Capitulo, Pagina, Vineta
+
+    proyecto = db.query(Proyecto).filter(
+        Proyecto.id == proyecto_id,
+        Proyecto.id_usuario == usuario_actual.id
+    ).first()
+    if not proyecto:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado")
+
+    fila = (
+        db.query(Pagina, Capitulo)
+        .join(Capitulo, Pagina.id_capitulo == Capitulo.id)
+        .filter(
+            Pagina.id == pagina_id,
+            Capitulo.id_proyecto == proyecto_id
+        )
+        .first()
+    )
+    if not fila:
+        raise HTTPException(status_code=404, detail="Página no encontrada")
+
+    pagina, capitulo = fila
+
+    max_vin_db = (
+        db.query(func.max(Vineta.numero_vineta))
+        .filter(Vineta.id_pagina == pagina.id)
+        .scalar()
+        or 0
+    )
+    max_vin_guion = 0
+    if isinstance(capitulo.guion_json, dict):
+        esc = capitulo.guion_json.get("escenas") or capitulo.guion_json.get("paginas") or []
+        if isinstance(esc, list) and len(esc) >= pagina.numero:
+            pag_obj = esc[pagina.numero - 1]
+            if isinstance(pag_obj, dict) and isinstance(pag_obj.get("vinetas"), list):
+                max_vin_guion = len(pag_obj["vinetas"])
+
+    nuevo_orden = max(int(max_vin_db), int(max_vin_guion)) + 1
+
+    nueva_vineta = Vineta(
+        id_pagina=pagina.id,
+        numero_vineta=nuevo_orden,
+        plano="Plano medio",
+        descripcion_escena="",
+        dialogo="",
+        width=200.0,
+        height=200.0
+    )
+    db.add(nueva_vineta)
+
+    _asegurar_estructura_guion_json(capitulo, pagina_num=pagina.numero, vineta_num=nuevo_orden)
+
+    db.commit()
+    db.refresh(nueva_vineta)
+
+    vinetas_actualizadas = (
+        db.query(Vineta)
+        .filter(Vineta.id_pagina == pagina.id)
+        .order_by(Vineta.numero_vineta.asc(), Vineta.id.asc())
+        .all()
+    )
+
+    return {
+        "id": nueva_vineta.id,
+        "id_pagina": pagina.id,
+        "capitulo_id": capitulo.id,
+        "capitulo_num": capitulo.numero,
+        "pagina_num": pagina.numero,
+        "numero_vineta": nueva_vineta.numero_vineta,
+        "orden": nueva_vineta.numero_vineta,
+        "plano": nueva_vineta.plano,
+        "vinetas": [
+            {
+                "id": v.id,
+                "id_pagina": v.id_pagina,
+                "numero_vineta": v.numero_vineta,
+                "orden": v.numero_vineta,
+                "plano": v.plano,
+                "imagen_url": v.imagen_url,
+            }
+            for v in vinetas_actualizadas
+        ],
+    }
 
 
 @router.delete("/{proyecto_id}/vinetas/{cap_num}/{pag_num}/{vin_num}/imagen")

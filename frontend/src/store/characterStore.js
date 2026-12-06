@@ -4,8 +4,11 @@
 import { create } from 'zustand'
 import { charactersAPI } from '../services/api'
 
+let _personajesLoadSeq = 0
+
 const useCharacterStore = create((set, get) => ({
   personajes: [],
+  proyectoIdCargado: null,
   personajeEditando: null,   // personaje abierto en el modal de edición
   cargando: false,
   guardando: false,
@@ -17,13 +20,24 @@ const useCharacterStore = create((set, get) => ({
 
   cargarPersonajes: async (idProyecto) => {
     if (!idProyecto) return []
-    set({ cargando: true, error: null })
+    const idNum = Number(idProyecto)
+    const seq = ++_personajesLoadSeq
+    const cambiaProyecto = Number(get().proyectoIdCargado) !== idNum
+
+    set({
+      ...(cambiaProyecto ? { personajes: [], personajeEditando: null } : {}),
+      proyectoIdCargado: idNum,
+      cargando: true,
+      error: null,
+    })
     try {
-      const r = await charactersAPI.listar(idProyecto)
+      const r = await charactersAPI.listar(idNum)
+      if (seq !== _personajesLoadSeq) return []
       const lista = r?.data || []
-      set({ personajes: lista, cargando: false })
+      set({ personajes: lista, proyectoIdCargado: idNum, cargando: false })
       return lista
     } catch (e) {
+      if (seq !== _personajesLoadSeq) return []
       set({ error: 'Error al cargar personajes', cargando: false })
       return []
     }

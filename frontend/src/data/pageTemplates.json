@@ -3,45 +3,67 @@
     "id": "grid_1_splash",
     "nombre": "Página Splash (1 Viñeta)",
     "vinetas": [
-      { "id": "p1", "x": 0.05, "y": 0.05, "w": 0.90, "h": 0.90, "tipo": "rect" }
+      { "id": "p1", "x": 0.04, "y": 0.04, "w": 0.92, "h": 0.92, "tipo": "rect" }
     ]
   },
   "grid_2_horizontal": {
     "id": "grid_2_horizontal",
     "nombre": "2 Tiras Horizontales",
     "vinetas": [
-      { "id": "p1", "x": 0.05, "y": 0.050, "w": 0.90, "h": 0.442, "tipo": "rect" },
-      { "id": "p2", "x": 0.05, "y": 0.508, "w": 0.90, "h": 0.442, "tipo": "rect" }
+      { "id": "p1", "x": 0.04, "y": 0.04, "w": 0.92, "h": 0.448, "tipo": "rect" },
+      { "id": "p2", "x": 0.04, "y": 0.512, "w": 0.92, "h": 0.448, "tipo": "rect" }
     ]
   },
   "grid_3_classic": {
     "id": "grid_3_classic",
     "nombre": "3 Viñetas Equilibradas",
     "vinetas": [
-      { "id": "p1", "x": 0.05, "y": 0.050, "w": 0.90, "h": 0.442, "tipo": "rect" },
-      { "id": "p2", "x": 0.05, "y": 0.508, "w": 0.44, "h": 0.442, "tipo": "rect" },
-      { "id": "p3", "x": 0.51, "y": 0.508, "w": 0.44, "h": 0.442, "tipo": "rect" }
+      { "id": "p1", "x": 0.04, "y": 0.04, "w": 0.92, "h": 0.448, "tipo": "rect" },
+      { "id": "p2", "x": 0.04, "y": 0.512, "w": 0.448, "h": 0.448, "tipo": "rect" },
+      { "id": "p3", "x": 0.512, "y": 0.512, "w": 0.448, "h": 0.448, "tipo": "rect" }
     ]
   },
   "grid_4_regular": {
     "id": "grid_4_regular",
-    "nombre": "Cuadrícula 2x2 (Bruguera Clásico)",
+    "nombre": "4 Clásicas (2×2)",
     "vinetas": [
-      { "id": "p1", "x": 0.05, "y": 0.050, "w": 0.44, "h": 0.442, "tipo": "rect" },
-      { "id": "p2", "x": 0.51, "y": 0.050, "w": 0.44, "h": 0.442, "tipo": "rect" },
-      { "id": "p3", "x": 0.05, "y": 0.508, "w": 0.44, "h": 0.442, "tipo": "rect" },
-      { "id": "p4", "x": 0.51, "y": 0.508, "w": 0.44, "h": 0.442, "tipo": "rect" }
+      { "id": "p1", "x": 0.04, "y": 0.04, "w": 0.448, "h": 0.448, "tipo": "rect" },
+      { "id": "p2", "x": 0.512, "y": 0.04, "w": 0.448, "h": 0.448, "tipo": "rect" },
+      { "id": "p3", "x": 0.04, "y": 0.512, "w": 0.448, "h": 0.448, "tipo": "rect" },
+      { "id": "p4", "x": 0.512, "y": 0.512, "w": 0.448, "h": 0.448, "tipo": "rect" }
+    ]
+  },
+  "grid_4_manga": {
+    "id": "grid_4_manga",
+    "nombre": "4 Dinámicas Estilo Manga",
+    "vinetas": [
+      { "id": "p1", "x": 0.04, "y": 0.04, "w": 0.92, "h": 0.28, "tipo": "rect" },
+      { "id": "p2", "x": 0.04, "y": 0.34, "w": 0.56, "h": 0.31, "tipo": "rect" },
+      { "id": "p3", "x": 0.62, "y": 0.34, "w": 0.34, "h": 0.31, "tipo": "rect" },
+      { "id": "p4", "x": 0.04, "y": 0.67, "w": 0.92, "h": 0.29, "tipo": "rect" }
     ]
   },
   "grid_5_action": {
     "id": "grid_5_action",
     "nombre": "Acción Dinámica (5 Viñetas)",
     "vinetas": [
-      { "id": "p1", "x": 0.05, "y": 0.050, "w": 0.90, "h": 0.350, "tipo": "rect" },
-      { "id": "p2", "x": 0.05, "y": 0.416, "w": 0.44, "h": 0.259, "tipo": "rect" },
-      { "id": "p3", "x": 0.51, "y": 0.416, "w": 0.44, "h": 0.259, "tipo": "rect" },
-      { "id": "p4", "x": 0.05, "y": 0.691, "w": 0.44, "h": 0.259, "tipo": "rect" },
-      { "id": "p5", "x": 0.51, "y": 0.691, "w": 0.44, "h": 0.259, "tipo": "rect" }
+      { "id": "p1", "x": 0.04, "y": 0.04, "w": 0.92, "h": 0.34, "tipo": "rect" },
+      { "id": "p2", "x": 0.04, "y": 0.40, "w": 0.448, "h": 0.27, "tipo": "rect" },
+      { "id": "p3", "x": 0.512, "y": 0.40, "w": 0.448, "h": 0.27, "tipo": "rect" },
+      { "id": "p4", "x": 0.04, "y": 0.69, "w": 0.448, "h": 0.27, "tipo": "rect" },
+      { "id": "p5", "x": 0.512, "y": 0.69, "w": 0.448, "h": 0.27, "tipo": "rect" }
+    ]
+  },
+  "grid_6_grid": {
+    "id": "grid_6_grid",
+    "nombre": "6 Viñetas (3×2)",
+    "vinetas": [
+      { "id": "p1", "x": 0.04, "y": 0.04, "w": 0.448, "h": 0.293, "tipo": "rect" },
+      { "id": "p2", "x": 0.512, "y": 0.04, "w": 0.448, "h": 0.293, "tipo": "rect" },
+      { "id": "p3", "x": 0.04, "y": 0.353, "w": 0.448, "h": 0.293, "tipo": "rect" },
+      { "id": "p4", "x": 0.512, "y": 0.353, "w": 0.448, "h": 0.293, "tipo": "rect" },
+      { "id": "p5", "x": 0.04, "y": 0.666, "w": 0.448, "h": 0.294, "tipo": "rect" },
+      { "id": "p6", "x": 0.512, "y": 0.666, "w": 0.448, "h": 0.294, "tipo": "rect" }
     ]
   }
 }

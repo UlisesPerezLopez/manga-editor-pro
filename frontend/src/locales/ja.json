@@ -14,14 +14,16 @@
     "editor": "エディター",
     "logout": "ログアウト",
     "newProject": "新規プロジェクト",
-    "back": "戻る"
+    "back": "戻る",
+    "theme": "テーマ",
+    "language": "言語"
   },
   "landing": {
     "heroBadge": "🎌 Powered by Gemini 2.5 Flash + Flux AI",
     "heroTitle": "MEP",
     "heroSubtitle": "Manga Editor Pro",
     "heroDescription": "最先端AI漫画制作スイート。全コマで完璧な絵柄の一貫性を保ちながら、ネーム作成から高解像度書き出しまで一貫制作。",
-    "getStarted": "無料で始める →",
+    "getStarted": "無料で始める",
     "haveAccount": "アカウントをお持ちの方",
     "threeModesTitle": "3つの制作モード",
     "threeModesSubtitle": "あなたの創作スタイルに合わせて選択",
@@ -32,7 +34,7 @@
       },
       "legendary": {
         "title": "レジェンダリー",
-        "desc": "15種類以上の厳選された王道・名作タッチから選んですぐに執筆開始。"
+        "desc": "25種類の厳選された王道・名作タッチから選んですぐに執筆開始。"
       },
       "random": {
         "title": "ランダムブレンド",
@@ -44,15 +46,15 @@
     "features": {
       "visualSignature": {
         "title": "独自のビジュアルシグネチャ",
-        "desc": "5〜10枚の作画参考からAIが作風DNAを抽出。すべてのコマが同一の作家によって描かれたような統一感を実現。"
+        "desc": "20枚以上の作画参考からAIが作風DNAを抽出して独自スタイル/LoRAを作成。すべてのコマが同一の作家によって描かれたような統一感を実現。"
       },
       "legendaryStyles": {
-        "title": "10種以上の王道スタイル",
+        "title": "25種の伝説のスタイル",
         "desc": "少年漫画、少女漫画、青年劇画、サイバーパンク、バンド・デシネなど。即座にプロ水準の描画を開始。"
       },
       "aiWriter": {
         "title": "AIシナリオライター",
-        "desc": "Gemini 2.5 Flashがあらすじ、プロット構成、章立て、ページごとの詳細なコマ割り脚本を執筆。"
+        "desc": "ローカルAI (Ollama Qwen 3.5 / Gemma 4) またはCloudがあらすじ、プロット構成、章立て、ページごとの詳細なコマ割り脚本を執筆。"
       },
       "consistentCharacters": {
         "title": "キャラクターの一貫性保持",
@@ -69,7 +71,7 @@
     },
     "ctaTitle": "あなたの物語を世界へ届けよう",
     "ctaSubtitle": "今すぐ無料アカウントを作成して最初の漫画プロジェクトを開始。クレジットカード不要。",
-    "ctaButton": "無料アカウントを作成 →",
+    "ctaButton": "無料アカウントを作成",
     "footer": "Manga Editor Pro — マンガ制作スタジオ",
     "footerNote": "マンガへの情熱と❤️を込めて開発 · v2.0.0"
   },
@@ -117,6 +119,7 @@
     "emptyDesc": "最初のAI漫画プロジェクトを作成しましょう",
     "noResultsTitle": "一致する作品が見つかりません",
     "noResultsDesc": "検索キーワードやフィルターを変更してください",
+    "createFirst": "最初の作品を作る",
     "createFirstProject": "最初の作品を作る",
     "projectCount": "{{count}} 件のプロジェクト",
     "inMode": "（{{mode}} モード）",
@@ -135,25 +138,75 @@
   },
   "newProject": {
     "title": "新規プロジェクト作成",
-    "back": "← 戻る",
+    "back": "戻る",
     "howToCreate": "作品の制作スタイルを選択してください",
     "subtitle": "新しいプロジェクトの基本設定を行います",
+    "customModeDesc": "20枚以上の画像で独自のLoRAを学習するか、保存済みのプライベートスタイルを再利用します。",
+    "legendaryModeDesc": "歴史ある25の代表的な漫画・コミック表現スタイルで作品を制作します。",
+    "randomModeDesc": "25のスタイルバイブルからランダムに画風を抽選し、そのまま作品に固定します。",
     "configTitle": "プロジェクトの詳細設定",
     "projectName": "作品タイトル *",
     "projectNamePlaceholder": "私の名作マンガ",
     "readingFormat": "読み方向・フォーマット",
-    "manga": "🇯🇵 漫画（右開き）",
-    "mangaDesc": "右 → 左（日本の標準的な単行本）",
-    "western": "🌍 洋書（左開き）",
-    "westernDesc": "左 → 右（Webtoon・アメコミ形式）",
+    "manga": "マンガ",
+    "mangaDesc": "右 → 左",
+    "western": "洋書・横開き",
+    "westernDesc": "左 → 右",
     "legendaryStyle": "王道スタイル選択 *",
+    "selectStyleHint": "スタイルをクリックして選択してください",
     "customNote": "🎨 プロジェクト作成後、参考画像をアップロードして独自のビジュアルシグネチャを生成できます。",
     "randomNote": "🎲 AIが画風要素を独自にブレンドし、今までにないタッチを生み出します。",
     "createBtn": "プロジェクトを作成",
     "creatingTitle": "プロジェクトを構築中...",
     "creatingDesc": "マンガスタジオ環境を準備しています",
     "errorRequiredName": "作品タイトルを入力してください",
-    "errorSelectLegendary": "スタイルを選択してください"
+    "errorSelectLegendary": "スタイルを選択してください",
+    "randomRoulette": {
+      "sectionTitle": "ランダムスタイル・ルーレット（25種のスタイル）",
+      "shieldBadge": "シークレットスタイル",
+      "idleTitle": "どのスタイルが当たるかな？",
+      "idlePrompt": "ボタンを押してランダムスタイルを発見しよう",
+      "rollBtn": "サイコロを振る / スタイルを抽選",
+      "spinning": "スタイル抽選中...",
+      "selectedBadge": "選択されたスタイル",
+      "playAgainBtn": "もう一度回す",
+      "errorMustRoll": "プロジェクトを作成する前にスタイルを抽選してください"
+    },
+    "customStyle": {
+      "savedTitle": "保存済みのカスタムスタイル",
+      "availableSingular": "件利用可能",
+      "availablePlural": "件利用可能",
+      "loading": "カスタムスタイルを読み込み中...",
+      "noPreview": "プレビューなし",
+      "datasetImages": "データセット画像 {{count}} 枚",
+      "activeBadge": "選択中",
+      "emptyState": "まだカスタムスタイルが登録されていません。下から最初のスタイルを作成してください。",
+      "createNewTitle": "新しいカスタムスタイル / LoRAデータセットを作成",
+      "createNewSubtitle": "20枚以上の画像で専用LoRAを学習し、あなたの絵柄を100%再現します",
+      "guideTitle": "LoRA & IP-Adapter 学習の品質ガイド",
+      "guideBullet1Label": "推奨枚数：",
+      "guideBullet1Text": "高解像度画像（PNGまたはJPEG）を20〜30枚アップロードしてください。",
+      "guideBullet2Label": "完全なクリーン画像：",
+      "guideBullet2Text": "透かし、署名、テキスト、吹き出し、途切れたコマを含めないでください。",
+      "guideBullet3Label": "構図のバリエーション：",
+      "guideBullet3Text": "顔のアップ40%、バストアップ・全身30%、背景や環境30%が理想です。",
+      "guideBullet4Label": "スタイルの一貫性：",
+      "guideBullet4Text": "再現度を高めるため、同じ配色・線画・タッチで統一してください。",
+      "styleNameLabel": "カスタムスタイル名",
+      "styleNamePlaceholder": "例：オリジナル・ダークファンタジー",
+      "datasetLabel": "参照画像（データセット）",
+      "recommendedImages": "枚推奨",
+      "dropzoneTitle": "イラストをここにドラッグするか、クリックして選択",
+      "dropzoneSubtitle": "PNG・JPG・WEBP形式（複数同時選択可）",
+      "filesReady": "{{count}} 件のファイルを準備済み",
+      "clearFiles": "ファイルをクリア",
+      "savingBtn": "データセットを保存・処理中...",
+      "saveBtn": "カスタムスタイルを保存",
+      "errorRequiredStyleName": "カスタムスタイル名を入力してください。",
+      "errorMinImages": "参照画像を2枚以上添付してください（20枚以上推奨）。",
+      "saveSuccess": "カスタムスタイル「{{name}}」を保存しました。",
+      "saveError": "カスタムスタイルの保存に失敗しました。"
+    }
   },
   "projectStudio": {
     "tools": "制作ツール",
@@ -517,22 +570,32 @@
   },
   "theme": {
     "toggle": "テーマ切り替え",
-    "ghibli": "昼モード (ジブリ・メドウ)",
-    "seiya": "夜モード (聖闘士星矢・コスモ)",
-    "switchToGhibli": "昼モードへ (ジブリ)",
-    "switchToSeiya": "夜モードへ (コスモ)"
+    "atelier": "昼モード (Atelier)",
+    "ghibli": "昼モード (Atelier)",
+    "seiya": "夜モード (Cosmos)",
+    "switchToAtelier": "昼モードへ (Atelier)",
+    "switchToGhibli": "昼モードへ (Atelier)",
+    "switchToSeiya": "夜モードへ (Cosmos)"
   },
   "aiEngine": {
     "title": "AIエンジン構成",
+    "modalSubtitle": "テキストおよび画像生成AIモデルの実行環境を選択します。",
+    "modeLabel": "初期AIエンジン",
+    "changeAnytime": "いつでも変更可能",
     "cloudFree": "無料クラウド",
     "cloudFreeDesc": "無料クラウド推論 (Gemini + Pollinations)。PCスペック不要、どの端末でも快適に動作します。",
     "cloudFreeBadge": "☁️ 無料クラウド",
     "localGpu": "ローカル GPU",
-    "localGpuDesc": "Ollama (Qwen 2.5) と ComfyUI (IP-Adapter) による完全プライベート推論。GPUが必要です。",
+    "localGpuDesc": "Ollama (Qwen 3.5 / Gemma 4) と ComfyUI (IP-Adapter) による完全プライベート推論。GPUが必要です。",
     "localGpuBadge": "🖥️ ローカル GPU",
     "hardwareFree": "ハードウェア要件なし",
     "privateLocal": "100%プライベート・無制限",
     "status": "接続ステータス",
+    "active": "有効",
+    "serviceDiagnostics": "サービス診断",
+    "check": "確認",
+    "operational": "稼働中",
+    "inactive": "非アクティブ",
     "checking": "確認中...",
     "online": "稼働中",
     "offline": "オフライン",
@@ -546,7 +609,8 @@
     "generatingWith": "生成中:",
     "renderingWith": "描画中:",
     "registrationQuestion": "マンガ生成の環境を選択してください",
-    "recommended": "推奨"
+    "recommended": "推奨",
+    "unlimitedLocal": "完全なプライバシー · 無制限ローカル"
   },
   "reader": {
     "title": "インタラクティブ・コミックリーダー",
@@ -697,6 +761,7 @@
     "scriptWriter": "AI脚本家",
     "visualSignature": "ビジュアル署名",
     "characters": "キャラクター",
+    "cover": "表紙",
     "panelArtStudio": "コマ画像ジェネレーター",
     "pageEditor": "ページエディター",
     "analytics": "アナリティクス＆エンゲージメント",
@@ -731,7 +796,7 @@
     "initialPremiseTitle": "初期構想・プロジェクトあらすじ",
     "premisePlaceholder": "物語の核心、主人公の葛藤、作品の主目的を記述するか、上記の提案を採用してください...",
     "savingToDb": "DBに保存中...",
-    "synopsisSaved": "✅ あらすじを保存しました",
+    "synopsisSaved": "あらすじを保存しました",
     "saveSynopsis": "あらすじを保存",
     "charactersCount": "{{count}} 文字",
     "savedPremise": "保存されたプロジェクト構想",
@@ -763,6 +828,149 @@
       "Deconstructivo / Misterio": "脱構築・ミステリー",
       "Intenso y frenético": "スリリングでハイスピード",
       "Esperanzador y mágico": "希望に満ちたファンタジー"
+    },
+    "generateSynopsisBtn": "Geminiでシノプシスと構成を生成",
+    "generatingSynopsisBtn": "シノプシスと構成を生成中...",
+    "generateChapterScriptBtn": "Geminiでチャプター脚本を生成",
+    "generatingChapterScriptBtn": "コマ割り技術脚本を生成中...",
+    "saveChapterScript": "チャプター脚本を保存",
+    "chapterScriptSaved": "✅ 脚本をDBに保存しました",
+    "generatingIdea": "AIがアイデアを生成中...",
+    "generateWithGemini": "Geminiで生成",
+    "resetSkeleton": "構成をリセット",
+    "done": "完了",
+    "edit": "編集",
+    "rhythm": "ペース:",
+    "addPanel": "コマを追加",
+    "savingBreakdown": "コマ割りをDBに保存中...",
+    "pagesPerChapter": "チャプターのページ数",
+    "panelsPerAverage": "1ページあたりの平均コマ数",
+    "activeEngine": "アクティブエンジン:",
+    "chapterNumber": "アクティブな章",
+    "chapterTitle": "章のタイトル",
+    "roleProtagonist": "主人公",
+    "roleAntagonist": "ライバル・敵役",
+    "roleSupport": "味方・サポート",
+    "roleSecondary": "サブキャラクター"
+  },
+  "legendaryStyles": {
+    "shonen_legendario": {
+      "name": "伝説の少年漫画",
+      "subtitle": "武術の精神、克服、そしてキネティックなエネルギー"
+    },
+    "fantasia_oscura": {
+      "name": "ダークファンタジー",
+      "subtitle": "緻密なペン画ハッチング、過酷な世界と悲壮な運命"
+    },
+    "cyberpunk_209X": {
+      "name": "サイバーパンク209X",
+      "subtitle": "露出した配線、モノクロネオン、サイバネティクス"
+    },
+    "anime_pastoral": {
+      "name": "スピリチュアル・ネイチャー",
+      "subtitle": "森の精霊たち、穏やかな哀愁と豊かな自然"
+    },
+    "mecha_clasico": {
+      "name": "クラシックメカ",
+      "subtitle": "角ばった装甲、巨大ロボット、緻密な戦術戦"
+    },
+    "gotico_vampirico": {
+      "name": "吸血鬼ゴシック",
+      "subtitle": "極端な明暗対比、漆黒の影と不気味な気品"
+    },
+    "jidaigeki_samurai": {
+      "name": "時代劇・侍",
+      "subtitle": "墨絵の躍動、武士道の名誉と抜刀の美学"
+    },
+    "shojo_mistico": {
+      "name": "少女ファンタジー",
+      "subtitle": "変身の煌めき、神秘的なロマンスと星の輝き"
+    },
+    "seinen_psicologico": {
+      "name": "心理サスペンス青年漫画",
+      "subtitle": "心理戦の緊迫感、写実的な構図と冷徹なリアリズム"
+    },
+    "cosmos_mitologico": {
+      "name": "神話コスモ",
+      "subtitle": "聖なる鎧、星座のオーラと壮大な神話叙事詩"
+    },
+    "belleza_melancolica": {
+      "name": "優美な哀愁",
+      "subtitle": "緻密な布地のドレープ、黄昏の光と繊細な情動"
+    },
+    "isekai_fantasia": {
+      "name": "異世界ファンタジー",
+      "subtitle": "冒険者ギルド、輝く魔方陣と迷宮攻略"
+    },
+    "kodomo_aventura": {
+      "name": "子ども冒険活劇",
+      "subtitle": "愛らしい仲間たち、温かいユーモアと前向きな勇気"
+    },
+    "mortadela_y_salchichon": {
+      "name": "スラップスティック・コメディ",
+      "subtitle": "突飛な変装、ドタバタ劇と爆笑のカートゥーン"
+    },
+    "superperez": {
+      "name": "日常系スーパーヒーロー",
+      "subtitle": "冴えない会社員、不器用な飛行とおかしな悪役たち"
+    },
+    "el_capitan_rayo": {
+      "name": "中世騎士道アドベンチャー",
+      "subtitle": "遍歴の騎士、高潔な忠誠と大海原の航海"
+    },
+    "galos_y_druidas": {
+      "name": "ガリア・バンドデシネ",
+      "subtitle": "不屈の村、魔法の霊薬と豪快な宴"
+    },
+    "franco_belga": {
+      "name": "リーニュ・クレール（明晰線）",
+      "subtitle": "均一な幾何学的輪郭線、緻密な考証と端正な美学"
+    },
+    "indie_underground": {
+      "name": "グランジ・グラフィックノベル",
+      "subtitle": "荒削りなGペン、都市の孤独と作家性の強い筆致"
+    },
+    "hero_vintage_modern": {
+      "name": "ミュータント・ビジランテ",
+      "subtitle": "大胆なパース、敏捷な跳躍と道徳的葛藤"
+    },
+    "vigilante_nocturno": {
+      "name": "闇夜のダークナイト",
+      "subtitle": "雨に濡れるガーゴイル、冷徹な頭脳と漆黒のノワール"
+    },
+    "reloj_del_juicio": {
+      "name": "脱構築的リアリズム",
+      "subtitle": "厳格な9コマ格子、国際情勢の緊張と崩壊する刻限"
+    },
+    "heroe_miltru": {
+      "name": "圧倒的破壊力",
+      "subtitle": "超クリーンな輪郭線、衝撃波と剥き出しのドラマ"
+    },
+    "barabaros": {
+      "name": "蛮族ソード＆ソーサリー",
+      "subtitle": "原始の激情、豪傑の肉体と崩壊した古代神殿"
+    },
+    "us_vintage": {
+      "name": "ゴールデンエイジ・ポップ",
+      "subtitle": "ベンデイ・ドット印刷、レトロな網点とポップな活力"
     }
+  },
+  "styleSelector": {
+    "all": "すべて",
+    "manga": "マンガ",
+    "european": "バンド・デシネ（欧州）",
+    "american": "アメコミ（米国）",
+    "selected": "選択中"
+  },
+  "readingFormat": {
+    "manga": "マンガ",
+    "mangaDesc": "右 → 左",
+    "western": "洋書・横開き",
+    "westernDesc": "左 → 右",
+    "rightToLeft": "右 → 左",
+    "leftToRight": "左 → 右"
+  },
+  "common": {
+    "done": "完了"
   }
 }

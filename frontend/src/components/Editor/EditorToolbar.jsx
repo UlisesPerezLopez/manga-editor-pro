@@ -24,10 +24,13 @@ import {
   Sparkles,
   Type,
   ChevronDown,
-  X
+  X,
+  PlusSquare,
+  Scaling
 } from 'lucide-react'
 import FontPickerModal from './FontPickerModal'
 import useEditorStore from '../../store/editorStore'
+import { FORMATOS_PAGINA } from './PageTemplates'
 
 const NIVELES_ZOOM = [
   { valor: 0.5,  label: '50%' },
@@ -49,11 +52,46 @@ export default function EditorToolbar({
   capituloActivo,
   proyectoActivo,
   textoSeleccionado = null,
+  pageDims = { width: 794, height: 1123, formatId: 'a4_eu' },
+  onPageFormatChange = null,
 }) {
   const { t } = useTranslation()
   const purgarBorradores = useEditorStore(state => state.purgarBorradores)
   const [exportando, setExportando] = useState(false)
+  const [exportScale, setExportScale] = useState(2)
   const [fontPickerAbierto, setFontPickerAbierto] = useState(false)
+  const [customW, setCustomW] = useState(pageDims?.width || 794)
+  const [customH, setCustomH] = useState(pageDims?.height || 1123)
+
+  React.useEffect(() => {
+    if (pageDims?.width) setCustomW(pageDims.width)
+    if (pageDims?.height) setCustomH(pageDims.height)
+  }, [pageDims?.width, pageDims?.height])
+
+  const handleSeleccionarFormato = (formatId) => {
+    const preset = FORMATOS_PAGINA.find((f) => f.id === formatId)
+    if (!preset) return
+    if (formatId === 'personalizado') {
+      const w = Math.max(300, Math.min(3000, parseInt(customW, 10) || pageDims.width || 794))
+      const h = Math.max(300, Math.min(5000, parseInt(customH, 10) || pageDims.height || 1123))
+      onPageFormatChange?.({ width: w, height: h, formatId: 'personalizado' })
+      canvasRef?.current?.redimensionarPagina?.(w, h, 'personalizado')
+      return
+    }
+    setCustomW(preset.width)
+    setCustomH(preset.height)
+    onPageFormatChange?.({ width: preset.width, height: preset.height, formatId: preset.id })
+    canvasRef?.current?.redimensionarPagina?.(preset.width, preset.height, preset.id)
+  }
+
+  const handleAplicarPersonalizado = () => {
+    const w = Math.max(300, Math.min(3000, parseInt(customW, 10) || 794))
+    const h = Math.max(300, Math.min(5000, parseInt(customH, 10) || 1123))
+    setCustomW(w)
+    setCustomH(h)
+    onPageFormatChange?.({ width: w, height: h, formatId: 'personalizado' })
+    canvasRef?.current?.redimensionarPagina?.(w, h, 'personalizado')
+  }
 
   // Cambiar zoom mediante presets o pasos
   const aplicarZoom = (nuevoZoom) => {
@@ -106,13 +144,13 @@ export default function EditorToolbar({
     }
   }
 
-  // Exportar Página PNG a resolución nativa 2x (1190 x 1684 px)
+  // Exportar Página PNG a la resolución seleccionada (1x, 2x, 3x)
   const handleExportarPNG = () => {
     if (!canvasRef?.current) return
     try {
       setExportando(true)
       const dataUrl = canvasRef.current.exportCanvas
-        ? canvasRef.current.exportCanvas(2)
+        ? canvasRef.current.exportCanvas(exportScale)
         : null
 
       if (!dataUrl) {
@@ -122,7 +160,7 @@ export default function EditorToolbar({
 
       const capNum = paginaActiva?.capitulo_numero || capituloActivo?.numero || 1
       const pagNum = paginaActiva?.numero || 1
-      const nombreArchivo = `Capitulo_${capNum}_Pagina_${pagNum}_Maquetada.png`
+      const nombreArchivo = `Capitulo_${capNum}_Pagina_${pagNum}_${exportScale}x.png`
 
       const enlace = document.createElement('a')
       enlace.download = nombreArchivo
@@ -139,9 +177,71 @@ export default function EditorToolbar({
 
   return (
     <>
-      <div className="h-11 bg-rdc-secondary/95 border-b border-rdc-border px-3 flex items-center justify-between flex-shrink-0 z-20 backdrop-blur-md transition-colors select-none gap-2 overflow-x-auto">
-        {/* ── Grupo Izquierdo: Zoom y Visualización ── */}
+      <div className="min-h-11 py-1 bg-rdc-secondary/95 border-b border-rdc-border px-3 flex items-center justify-between flex-shrink-0 z-20 backdrop-blur-md transition-colors select-none gap-2 overflow-x-auto">
+        {/* ── Grupo Izquierdo: Formato de Página + Añadir Marco + Zoom ── */}
         <div className="flex items-center gap-1.5 flex-shrink-0">
+          {/* Selector de Formato y Tamaño de Página */}
+          <div className="flex items-center gap-1 bg-rdc-primary border border-rdc-border rounded-lg px-1.5 py-0.5">
+            <Scaling className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
+            <select
+              value={pageDims?.formatId || 'a4_eu'}
+              onChange={(e) => handleSeleccionarFormato(e.target.value)}
+              className="bg-transparent text-rdc-text text-[11px] font-titulo font-bold focus:outline-none cursor-pointer max-w-[145px]"
+              title="Formato y dimensiones de la página"
+            >
+              {FORMATOS_PAGINA.map((fmt) => (
+                <option key={fmt.id} value={fmt.id} className="bg-slate-900 text-white">
+                  {fmt.label} ({fmt.desc})
+                </option>
+              ))}
+            </select>
+            {pageDims?.formatId === 'personalizado' && (
+              <div className="flex items-center gap-1 pl-1 border-l border-rdc-border">
+                <input
+                  type="number"
+                  min={300}
+                  max={3000}
+                  value={customW}
+                  onChange={(e) => setCustomW(e.target.value)}
+                  onBlur={handleAplicarPersonalizado}
+                  onKeyDown={(e) => e.key === 'Enter' && handleAplicarPersonalizado()}
+                  className="w-12 px-1 py-0.5 text-[10px] font-mono bg-rdc-card border border-rdc-border rounded text-rdc-text text-center"
+                  title="Ancho personalizado (px)"
+                />
+                <span className="text-[10px] text-rdc-muted">×</span>
+                <input
+                  type="number"
+                  min={300}
+                  max={5000}
+                  value={customH}
+                  onChange={(e) => setCustomH(e.target.value)}
+                  onBlur={handleAplicarPersonalizado}
+                  onKeyDown={(e) => e.key === 'Enter' && handleAplicarPersonalizado()}
+                  className="w-12 px-1 py-0.5 text-[10px] font-mono bg-rdc-card border border-rdc-border rounded text-rdc-text text-center"
+                  title="Alto personalizado (px)"
+                />
+                <button
+                  type="button"
+                  onClick={handleAplicarPersonalizado}
+                  className="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-bold text-[10px] cursor-pointer"
+                >
+                  OK
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Botón rápido + Añadir Marco */}
+          <button
+            type="button"
+            onClick={() => canvasRef?.current?.anadirMarcoManual?.()}
+            className="h-7 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-titulo font-black flex items-center gap-1 transition-colors cursor-pointer shadow-xs"
+            title="Añadir un marco de viñeta editable e independiente al lienzo"
+          >
+            <PlusSquare className="w-3.5 h-3.5" />
+            <span>+ Añadir Marco</span>
+          </button>
+
           <div className="flex items-center bg-rdc-primary border border-rdc-border rounded-lg p-0.5">
             <button
               type="button"
@@ -501,12 +601,30 @@ export default function EditorToolbar({
             <span className="hidden sm:inline">🔄 {t('editor.toolbar.resetTemplate')}</span>
           </button>
 
+          <div className="flex items-center bg-rdc-primary border border-rdc-border rounded-lg p-0.5">
+            {[1, 2, 3].map((mult) => (
+              <button
+                key={mult}
+                type="button"
+                onClick={() => setExportScale(mult)}
+                className={`px-1.5 py-0.5 text-[10px] font-mono font-bold rounded transition-colors cursor-pointer ${
+                  exportScale === mult
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-rdc-muted hover:text-rdc-text'
+                }`}
+                title={`Exportar PNG a resolución ${mult}× (${(pageDims?.width || 794) * mult}×${(pageDims?.height || 1123) * mult} px)`}
+              >
+                {mult}×
+              </button>
+            ))}
+          </div>
+
           <button
             type="button"
             onClick={handleExportarPNG}
             disabled={exportando}
             className="h-7 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-titulo font-bold flex items-center gap-1.5 shadow-sm hover:shadow-md transition-all cursor-pointer disabled:opacity-50"
-            title={t('editor.toolbar.exportPng')}
+            title={`Exportar página PNG (${exportScale}×)`}
           >
             {exportando ? (
               <>
@@ -516,7 +634,7 @@ export default function EditorToolbar({
             ) : (
               <>
                 <FileImage className="w-3.5 h-3.5" />
-                <span>💾 {t('editor.toolbar.exportPng')}</span>
+                <span>Exportar PNG ({exportScale}×)</span>
               </>
             )}
           </button>

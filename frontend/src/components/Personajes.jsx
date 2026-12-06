@@ -35,7 +35,7 @@ export default function Personajes({ proyecto, onActualizar }) {
     calibrarAdnVision,
     calibrandoAdnId
   } = useCharacterStore()
-  const { sinopsisGenerada, guionGenerado } = useProjectStore()
+  const { sinopsisGenerada, guionGenerado, invalidarBorradorPortada } = useProjectStore()
 
   const [modalAbierto, setModalAbierto] = useState(false)
   const [personajeSeleccionado, setPersonajeSeleccionado] = useState(null)
@@ -57,10 +57,11 @@ export default function Personajes({ proyecto, onActualizar }) {
 
   // Obtener preset legendario si aplica
   const presetActual = useMemo(() => {
-    if (!proyecto?.estilo_legendario) return null
-    const cleanId = proyecto.estilo_legendario.replace('aleatorio_', '').replace('legendario_', '')
-    return LEGENDARY_STYLES.find(s => s.id === cleanId || s.id === proyecto.estilo_legendario)
-  }, [proyecto?.estilo_legendario])
+    const rawId = proyecto?.estilo_visual || proyecto?.estilo_legendario
+    if (!rawId) return null
+    const cleanId = String(rawId).replace(/^aleatorio_/, '').replace(/^legendario_/, '')
+    return LEGENDARY_STYLES.find(s => s.id === cleanId || s.id === rawId)
+  }, [proyecto?.estilo_visual, proyecto?.estilo_legendario])
 
   // Abrir modal de creación manual
   const handleNuevoPersonaje = () => {
@@ -98,10 +99,10 @@ export default function Personajes({ proyecto, onActualizar }) {
     }
   }
 
-  // Calibrar ADN visual con Gemini Visión Multimodal
+  // Calibrar ADN visual con Visión IA
   const handleCalibrarAdn = async (personaje) => {
     if (!projectId || !personaje?.id) return
-    setNotificacion({ tipo: 'info', texto: `👁️ Analizando avatar de ${personaje.nombre} con Gemini Visión...` })
+    setNotificacion({ tipo: 'info', texto: `Analizando avatar de ${personaje.nombre} con Visión IA (Ollama)...` })
     const res = await calibrarAdnVision(projectId, personaje.id)
     if (res?.exito) {
       setNotificacion({
@@ -134,6 +135,7 @@ export default function Personajes({ proyecto, onActualizar }) {
       if (res?.exito) {
         const cant = res.data?.importados ?? 0
         if (cant > 0) {
+          invalidarBorradorPortada?.()
           setNotificacion({
             tipo: 'exito',
             texto: `✨ ¡Se importaron ${cant} personaje(s) sugeridos del guion exitosamente!`
@@ -172,30 +174,30 @@ export default function Personajes({ proyecto, onActualizar }) {
     <div className="space-y-6">
 
       {/* ── Cabecera de Herramienta Entintada ── */}
-      <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-[3px_3px_0px_0px_rgba(0,0,0,0.85)] dark:shadow-[3px_3px_0px_0px_rgba(255,255,255,0.1)]">
+      <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-surface)] text-[var(--mep-text)] shadow-xs">
         
         <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-indigo-50 dark:bg-slate-800 flex items-center justify-center shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] flex-shrink-0">
+          <div className="w-12 h-12 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] flex items-center justify-center flex-shrink-0">
             <MangaIcon name="personajes" size={28} />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="font-titulo text-lg font-black text-slate-900 dark:text-white leading-tight">
+              <h3 className="font-titulo text-lg font-black text-[var(--mep-text)] leading-tight">
                 Diseño y Ficha de Personajes
               </h3>
               {presetActual ? (
-                <span className="text-[10px] px-2.5 py-0.5 rounded-full border border-purple-500 bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-bold uppercase tracking-wider font-titulo flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-amber-400" />
-                  <span>{presetActual.nombre}</span>
+                <span className="text-[10px] px-2.5 py-0.5 rounded-full border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-accent)] font-bold uppercase tracking-wider font-titulo flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-[var(--mep-accent)]" />
+                  <span>{presetActual.name || presetActual.nombre}</span>
                 </span>
               ) : (
-                <span className="text-[10px] px-2.5 py-0.5 rounded-full border border-slate-900 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 font-titulo">
+                <span className="text-[10px] px-2.5 py-0.5 rounded-full border border-[var(--mep-border)] bg-[var(--mep-bg)] font-bold uppercase tracking-wider text-[var(--mep-text-muted)] font-titulo">
                   Modo {modo}
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 font-medium mt-0.5">
-              Administra el elenco, fichas técnicas y genera retratos oficiales con tu Firma Visual activa (FLUX.1 Dev).
+            <p className="text-xs text-[var(--mep-text-muted)] font-medium mt-0.5">
+              Administra el elenco, fichas técnicas y genera retratos oficiales con tu Firma Visual activa (ComfyUI Local).
             </p>
           </div>
         </div>
@@ -206,24 +208,24 @@ export default function Personajes({ proyecto, onActualizar }) {
             type="button"
             onClick={handleImportarDelGuion}
             disabled={importando}
-            className="py-2 px-3.5 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-purple-50 dark:bg-purple-950/40 hover:bg-purple-100 text-purple-900 dark:text-purple-200 font-titulo font-bold text-xs shadow-[2px_2px_0px_0px_rgba(147,51,234,0.85)] active:translate-x-[1px] active:translate-y-[1px] transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            className="py-2 px-3.5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] hover:border-[var(--mep-accent)] text-[var(--mep-text)] font-titulo font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             title="Importar personajes identificados en la sinopsis y capítulos"
           >
             {importando ? (
               <Spinner size="xs" />
             ) : (
-              <Sparkles className="w-4 h-4 text-amber-400" />
+              <Sparkles className="w-4 h-4 text-[var(--mep-accent)]" />
             )}
-            <span>[✨ Importar Personajes del Guion]</span>
+            <span>Importar Personajes del Guion</span>
           </button>
 
           <button
             type="button"
             onClick={handleNuevoPersonaje}
-            className="py-2 px-4 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-emerald-600 hover:bg-emerald-500 text-white font-titulo font-black text-xs shadow-[3px_3px_0px_0px_rgba(0,0,0,0.85)] active:translate-x-[1px] active:translate-y-[1px] transition-all flex items-center gap-1.5 cursor-pointer"
+            className="py-2 px-4 rounded-xl border border-[var(--mep-accent)] bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] font-titulo font-black text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <UserPlus className="w-4 h-4" />
-            <span>[➕ Crear Nuevo Personaje]</span>
+            <span>Crear Nuevo Personaje</span>
           </button>
         </div>
 
@@ -231,16 +233,16 @@ export default function Personajes({ proyecto, onActualizar }) {
 
       {/* Notificación de Estado */}
       {notificacion && (
-        <div className={`p-3.5 rounded-xl border-2 text-xs font-bold flex items-center justify-between shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] animate-fade-in ${
+        <div className={`p-3.5 rounded-xl border text-xs font-bold flex items-center justify-between animate-fade-in ${
           notificacion.tipo === 'exito'
-            ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200'
+            ? 'border-[var(--mep-accent)] bg-[var(--mep-surface)] text-[var(--mep-text)]'
             : notificacion.tipo === 'info'
-            ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-200'
-            : 'border-red-600 bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-200'
+            ? 'border-[var(--mep-ai-border)] bg-[var(--mep-ai-bg)] text-[var(--mep-ai-text)]'
+            : 'border-red-500/60 bg-red-500/10 text-red-600 dark:text-red-300'
         }`}>
           <div className="flex items-center gap-2">
             {notificacion.tipo === 'exito' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+              <CheckCircle2 className="w-4 h-4 text-[var(--mep-accent)] flex-shrink-0" />
             ) : (
               <AlertTriangle className="w-4 h-4 flex-shrink-0" />
             )}
@@ -257,7 +259,7 @@ export default function Personajes({ proyecto, onActualizar }) {
       )}
 
       {/* ── Barra de Búsqueda y Filtros de Rol ── */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50 dark:bg-slate-900/60 p-3 rounded-xl border-2 border-slate-900 dark:border-slate-700 shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--mep-surface)] p-3 rounded-xl border border-[var(--mep-border)] shadow-xs">
         
         {/* Chips de Filtrado por Rol */}
         <div className="flex flex-wrap items-center gap-1.5">
@@ -279,8 +281,8 @@ export default function Personajes({ proyecto, onActualizar }) {
                 onClick={() => setFiltroRol(f.id)}
                 className={`px-2.5 py-1 rounded-lg text-xs font-titulo transition-all cursor-pointer ${
                   activo
-                    ? 'border-2 border-slate-900 dark:border-slate-600 bg-purple-600 text-white font-black shadow-[1px_1px_0px_0px_rgba(0,0,0,0.85)]'
-                    : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold hover:bg-slate-100'
+                    ? 'border border-[var(--mep-accent)] bg-[var(--mep-accent)] text-[var(--mep-accent-text)] font-black shadow-xs'
+                    : 'border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] font-semibold hover:border-[var(--mep-accent)]'
                 }`}
               >
                 {f.label}
@@ -291,13 +293,13 @@ export default function Personajes({ proyecto, onActualizar }) {
 
         {/* Buscador de Personajes */}
         <div className="relative min-w-[200px] flex-1 sm:flex-none">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--mep-text-muted)]" />
           <input
             type="text"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
             placeholder="Buscar por nombre o rasgo..."
-            className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border-2 border-slate-900 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-purple-500 font-medium"
+            className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)] font-medium"
           />
         </div>
 
@@ -312,7 +314,7 @@ export default function Personajes({ proyecto, onActualizar }) {
 
       {/* ── Cuadrícula de Personajes (Character Grid) ── */}
       {!cargando && personajesFiltrados.length > 0 && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4">
           {personajesFiltrados.map((personaje) => (
             <CharacterCard
               key={personaje.id}
@@ -329,18 +331,18 @@ export default function Personajes({ proyecto, onActualizar }) {
 
       {/* Estado Vacío */}
       {!cargando && personajesFiltrados.length === 0 && (
-        <div className="p-12 text-center border-2 border-dashed border-slate-400 dark:border-slate-700 rounded-2xl bg-white/50 dark:bg-slate-900/30 space-y-4">
-          <div className="w-16 h-16 rounded-2xl border-2 border-slate-900 dark:border-slate-700 bg-amber-50 dark:bg-slate-800 flex items-center justify-center mx-auto text-slate-700 dark:text-slate-300 shadow-[3px_3px_0px_0px_rgba(0,0,0,0.85)]">
-            <Users className="w-8 h-8 text-amber-500" />
+        <div className="p-12 text-center border border-dashed border-[var(--mep-border)] rounded-2xl bg-[var(--mep-surface)] text-[var(--mep-text)] space-y-4">
+          <div className="w-16 h-16 rounded-2xl border border-[var(--mep-border)] bg-[var(--mep-bg)] flex items-center justify-center mx-auto text-[var(--mep-accent)]">
+            <Users className="w-8 h-8" />
           </div>
 
           <div className="space-y-1">
-            <h4 className="font-titulo font-black text-base text-slate-900 dark:text-white">
+            <h4 className="font-titulo font-black text-base text-[var(--mep-text)]">
               {busqueda || filtroRol !== 'todos'
                 ? 'No se encontraron personajes con estos filtros'
                 : 'Aún no hay personajes en este proyecto'}
             </h4>
-            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+            <p className="text-xs text-[var(--mep-text-muted)] max-w-md mx-auto">
               {busqueda || filtroRol !== 'todos'
                 ? 'Prueba a limpiar la búsqueda o cambiar el selector de roles.'
                 : 'Crea el protagonista y sus aliados manualmente o impórtalos directamente de la sinopsis generada por el Guionista IA.'}
@@ -351,16 +353,16 @@ export default function Personajes({ proyecto, onActualizar }) {
             <button
               type="button"
               onClick={handleImportarDelGuion}
-              className="py-2.5 px-4 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-purple-600 hover:bg-purple-500 text-white font-titulo font-bold text-xs shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] flex items-center gap-1.5 cursor-pointer"
+              className="py-2.5 px-4 rounded-xl border border-[var(--mep-accent)] bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] font-titulo font-bold text-xs flex items-center gap-1.5 cursor-pointer"
             >
-              <Sparkles className="w-4 h-4 text-amber-300" />
+              <Sparkles className="w-4 h-4" />
               <span>Importar del Guion</span>
             </button>
 
             <button
               type="button"
               onClick={handleNuevoPersonaje}
-              className="py-2.5 px-4 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 text-slate-800 dark:text-slate-200 font-titulo font-bold text-xs shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] flex items-center gap-1.5 cursor-pointer"
+              className="py-2.5 px-4 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] hover:border-[var(--mep-accent)] text-[var(--mep-text)] font-titulo font-bold text-xs flex items-center gap-1.5 cursor-pointer"
             >
               <UserPlus className="w-4 h-4" />
               <span>Crear Personaje</span>
@@ -380,6 +382,7 @@ export default function Personajes({ proyecto, onActualizar }) {
         proyecto={proyecto}
         pestanaInicial={pestanaModal}
         onGuardadoExitoso={() => {
+          invalidarBorradorPortada?.()
           if (onActualizar) onActualizar()
         }}
       />

@@ -67,6 +67,7 @@ def _migrar_columnas():
                     ("style_prompt", "TEXT"),
                     ("imagenes_referencia", "JSON"),
                     ("estilo_visual", "VARCHAR(100)"),
+                    ("guion_json", "JSON"),
                 ]
                 for col_name, col_type in cols_proj:
                     if col_name not in columnas_proyectos:

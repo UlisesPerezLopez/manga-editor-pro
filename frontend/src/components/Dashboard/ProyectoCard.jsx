@@ -1,6 +1,5 @@
 // ProyectoCard.jsx
-// Tarjeta de proyecto para el Dashboard con soporte de portada, subida rápida,
-// badges de estado, estadísticas y acciones con iconos Lucide React.
+// Tarjeta editorial tipo tomo vertical (aspect-[3/4]) + modo fila compacta para la Estantería de Cómics del Dashboard.
 
 import { useRef, useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -8,22 +7,38 @@ import {
   ImagePlus,
   BookOpen,
   Trash2,
-  Lock,
-  Unlock,
   ImageIcon,
   Users,
   Layers,
   FileText,
   Sparkles,
-  Calendar
+  BarChart3,
+  ChevronDown,
+  ChevronUp,
+  FolderOpen,
 } from 'lucide-react'
-import { projectsAPI, obtenerUrlImagen } from '../../services/api'
+import { obtenerUrlImagen } from '../../services/api'
 import useProjectStore from '../../store/projectStore'
+import { LEGENDARY_STYLES } from '../../data/stylePresets'
 
 const COLORES_MODO = {
-  propio:     'from-purple-900/80 via-purple-800/60 to-slate-900/90',
-  legendario: 'from-blue-900/80 via-indigo-800/60 to-slate-900/90',
-  aleatorio:  'from-emerald-900/80 via-teal-800/60 to-slate-900/90',
+  propio:     'from-purple-950 via-indigo-950 to-slate-950',
+  legendario: 'from-blue-950 via-indigo-950 to-slate-950',
+  aleatorio:  'from-emerald-950 via-teal-950 to-slate-950',
+}
+
+function resolverNombreEstilo(proyecto) {
+  const raw = proyecto?.estilo_visual || proyecto?.estilo_legendario
+  if (!raw) return null
+  const clean = String(raw).replace(/^aleatorio_/, '').replace(/^legendario_/, '')
+  const preset = LEGENDARY_STYLES.find((s) => s.id === clean)
+  const nombresPersonalizados = {
+    raices_de_ceniza: 'Raíces de Ceniza',
+    propio: 'Estilo Propio',
+  }
+  const nombre = preset?.name || nombresPersonalizados[clean] || clean.replace(/_/g, ' ')
+  const capitalize = !preset && !nombresPersonalizados[clean]
+  return { nombre, capitalize }
 }
 
 export default function ProyectoCard({
@@ -32,13 +47,15 @@ export default function ProyectoCard({
   onAbrir,
   onEliminar,
   onLeer,
-  onPortadaActualizada
+  onPortadaActualizada,
+  vista = 'grid',
 }) {
   const { t, i18n } = useTranslation()
   const { actualizarPortada } = useProjectStore()
   const fileInputRef = useRef(null)
   const [subiendoPortada, setSubiendoPortada] = useState(false)
   const [portadaLocal, setPortadaLocal] = useState(proyecto?.portada_url || stats?.portada_url || null)
+  const [statsAbierto, setStatsAbierto] = useState(false)
 
   useEffect(() => {
     setPortadaLocal(proyecto?.portada_url || stats?.portada_url || null)
@@ -46,12 +63,16 @@ export default function ProyectoCard({
 
   const modo = proyecto.modo_creacion || 'propio'
   const gradiente = COLORES_MODO[modo] || COLORES_MODO.propio
+  const estiloInfo = resolverNombreEstilo(proyecto)
+  const formatoLabel = proyecto.formato_lectura === 'manga' ? 'Manga' : 'Occidental'
 
   const formatearFecha = (fechaStr) => {
     if (!fechaStr) return '—'
     try {
       return new Date(fechaStr).toLocaleDateString(i18n.language || 'es', {
-        day: '2-digit', month: 'short', year: 'numeric'
+        day: '2-digit',
+        month: 'short',
+        year: '2-digit',
       })
     } catch {
       return String(fechaStr).split('T')[0]
@@ -62,12 +83,10 @@ export default function ProyectoCard({
     e.stopPropagation()
     const file = e.target.files?.[0]
     if (!file) return
-
     if (file.size > 5 * 1024 * 1024) {
       alert('La portada no debe superar los 5MB')
       return
     }
-
     const reader = new FileReader()
     reader.onload = async (ev) => {
       const base64 = ev.target?.result
@@ -87,39 +106,142 @@ export default function ProyectoCard({
     reader.readAsDataURL(file)
   }
 
+  // ── MODO VISTA LISTA COMPACTA ─────────────────────────────────────────────
+  if (vista === 'list') {
+    return (
+      <div
+        onClick={() => onAbrir(proyecto.id)}
+        className="bg-rdc-secondary/95 border border-rdc-border hover:border-rdc-accent rounded-xl px-3 py-2 flex items-center gap-3 cursor-pointer transition-all group shadow-xs"
+      >
+        {/* Miniatura 3:4 (w-10 h-14) */}
+        <div className={`w-10 h-14 rounded-lg overflow-hidden bg-gradient-to-br ${gradiente} shrink-0 border border-white/10 flex items-center justify-center`}>
+          {portadaLocal ? (
+            <img
+              src={obtenerUrlImagen(portadaLocal)}
+              alt={proyecto.nombre}
+              className="w-full h-full object-cover object-top"
+              onError={(e) => {
+                e.target.style.display = 'none'
+              }}
+            />
+          ) : (
+            <ImageIcon className="w-4 h-4 text-white/35" />
+          )}
+        </div>
+
+        {/* Título + Badges */}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <h3 className="font-titulo font-bold text-sm text-rdc-text group-hover:text-rdc-accent truncate transition-colors" title={proyecto.nombre}>
+              {proyecto.nombre}
+            </h3>
+            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-rdc-card border border-rdc-border text-rdc-muted font-titulo shrink-0">
+              {formatoLabel}
+            </span>
+            {estiloInfo && (
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--mep-ai-bg)] text-[var(--mep-ai-text)] border border-[var(--mep-ai-border)] font-titulo font-semibold truncate max-w-[115px] hidden xl:inline ${
+                  estiloInfo.capitalize ? 'capitalize' : ''
+                }`}
+                title={estiloInfo.nombre}
+              >
+                {estiloInfo.nombre}
+              </span>
+            )}
+          </div>
+          <p className="text-[11px] text-rdc-muted mt-0.5 font-titulo">{formatearFecha(proyecto.created_at)}</p>
+        </div>
+
+        {/* Contadores en línea */}
+        <div className="hidden sm:flex items-center gap-2 text-[11px] text-rdc-muted font-mono shrink-0">
+          <span className="flex items-center gap-0.5" title="Personajes">
+            <Users className="w-3.5 h-3.5 text-rdc-accent" /> {stats?.num_personajes ?? 0}
+          </span>
+          <span className="flex items-center gap-0.5" title="Capítulos">
+            <Layers className="w-3.5 h-3.5 text-rdc-accent" /> {stats?.num_capitulos ?? 0}
+          </span>
+          <span className="flex items-center gap-0.5" title="Páginas">
+            <FileText className="w-3.5 h-3.5 text-rdc-accent" /> {stats?.num_paginas ?? 0}
+          </span>
+          <span className="flex items-center gap-0.5" title="Imágenes IA">
+            <Sparkles className="w-3.5 h-3.5 text-rdc-accent" /> {stats?.num_imagenes_generadas ?? 0}
+          </span>
+        </div>
+
+        {/* Botones rápidos Abrir / Leer / Borrar */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onAbrir(proyecto.id)
+            }}
+            className="h-7 px-2.5 rounded-lg bg-rdc-accent hover:bg-rdc-accent-hover text-white text-xs font-titulo font-bold flex items-center gap-1 cursor-pointer transition-colors"
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Abrir</span>
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onLeer(proyecto)
+            }}
+            className="h-7 px-2.5 rounded-lg bg-rdc-card hover:bg-rdc-primary border border-rdc-border text-rdc-accent text-xs font-titulo font-bold flex items-center gap-1 cursor-pointer transition-colors"
+            title={t('reader.readProject') || 'Leer cómic'}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Leer</span>
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onEliminar(proyecto)
+            }}
+            className="h-7 w-7 rounded-lg text-rdc-muted hover:text-red-400 hover:bg-red-500/10 flex items-center justify-center cursor-pointer transition-colors"
+            title="Borrar proyecto"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  // ── MODO ESTANTERÍA DE CÓMICS (TOMO VERTICAL 3:4 LIMPIO) ──────────────────
   return (
     <div
-      className="bg-rdc-secondary border border-rdc-border rounded-2xl
-                 overflow-hidden hover:border-rdc-accent cursor-pointer
-                 transition-all duration-300 group flex flex-col shadow-lg hover:shadow-theme-subtle-glow relative"
       onClick={() => onAbrir(proyecto.id)}
+      className="bg-rdc-secondary border border-rdc-border hover:border-rdc-accent rounded-2xl overflow-hidden cursor-pointer transition-all duration-300 group flex flex-col shadow-md hover:shadow-xl hover:-translate-y-0.5 relative"
     >
-      {/* ── Miniatura / Cabecera Visual con Portada ── */}
-      <div className={`h-40 bg-gradient-to-br ${gradiente}
-                       flex items-center justify-center relative overflow-hidden`}>
+      {/* ── Miniportada 3:4 100% limpia sin píldoras encima (object-cover object-top) ── */}
+      <div className={`relative w-full aspect-[3/4] bg-gradient-to-br ${gradiente} overflow-hidden`}>
         {portadaLocal ? (
           <img
             src={obtenerUrlImagen(portadaLocal)}
             alt={proyecto.nombre}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+            className="w-full h-full object-cover object-top group-hover:scale-[1.03] transition-transform duration-500"
             onError={(e) => {
               e.target.style.display = 'none'
             }}
           />
         ) : (
-          <div className="flex flex-col items-center justify-center text-center p-4">
-            <ImageIcon className="w-12 h-12 text-white/30 group-hover:text-white/50 group-hover:scale-110 transition-all duration-300 mb-1" />
-            <span className="font-titulo text-xs text-white/60 font-medium tracking-wide">
+          <div className="w-full h-full flex flex-col items-center justify-center text-center p-4 bg-[radial-gradient(circle_at_top,_rgba(255,255,255,0.08),_transparent_70%)]">
+            <div className="w-12 h-12 rounded-2xl border border-white/15 bg-white/5 flex items-center justify-center mb-3">
+              <ImageIcon className="w-6 h-6 text-white/40 group-hover:text-white/70 transition-colors" />
+            </div>
+            <p className="font-titulo font-black text-sm text-white/90 leading-snug line-clamp-3 px-1">
               {proyecto.nombre}
-            </span>
+            </p>
+            {estiloInfo && (
+              <span className="mt-2 text-[10px] text-white/55 font-titulo">{estiloInfo.nombre}</span>
+            )}
           </div>
         )}
 
-        {/* Overlay sutil para oscurecer la base */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-black/30 pointer-events-none" />
-
-        {/* Botón de subida rápida de portada */}
-        <div className="absolute top-3 right-3 z-10">
+        {/* Subida rápida de portada (solo visible al pasar el ratón sobre la tarjeta) */}
+        <div className="absolute top-2 right-2 z-10 opacity-0 group-hover:opacity-100 transition-opacity">
           <input
             ref={fileInputRef}
             type="file"
@@ -129,106 +251,123 @@ export default function ProyectoCard({
             className="hidden"
           />
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation()
               e.preventDefault()
               fileInputRef.current?.click()
             }}
             disabled={subiendoPortada}
-            className="p-1.5 rounded-lg bg-black/60 hover:bg-rdc-accent text-white backdrop-blur-md transition-all duration-200 shadow-md cursor-pointer hover:scale-105 border border-white/10"
+            className="p-1.5 rounded-lg bg-black/65 hover:bg-rdc-accent text-white backdrop-blur-md transition-colors cursor-pointer border border-white/20 shadow-sm"
             title={t('cover.upload') || 'Subir portada'}
           >
-            <ImagePlus className="w-4 h-4" />
+            <ImagePlus className="w-3.5 h-3.5" />
           </button>
-        </div>
-
-        {/* Badge de formato */}
-        <div className="absolute top-3 left-3 z-10">
-          <span className="text-[11px] bg-black/60 text-white px-2.5 py-0.5 rounded-full backdrop-blur-md font-titulo border border-white/10">
-            {proyecto.formato_lectura === 'manga' ? (t('dashboard.mangaFormat') || 'Manga (RTL)') : (t('dashboard.westernFormat') || 'Occidental')}
-          </span>
-        </div>
-
-        {/* Badge de estilo */}
-        <div className="absolute bottom-2.5 left-3 z-10 flex items-center gap-1.5 flex-wrap">
-          {(proyecto.estilo_visual || proyecto.estilo_legendario) && (
-            <span className="text-[10px] bg-indigo-950/85 text-indigo-200 border border-indigo-500/50 px-2 py-0.5 rounded-full backdrop-blur-sm font-titulo font-semibold capitalize truncate max-w-[140px]">
-              {(proyecto.estilo_visual || proyecto.estilo_legendario).replace('aleatorio_', '').replace(/_/g, ' ')}
-            </span>
-          )}
-          {proyecto.style_locked ? (
-            <span className="text-[10px] bg-emerald-950/80 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full backdrop-blur-sm font-titulo flex items-center gap-1">
-              <Lock className="w-2.5 h-2.5" />
-              {t('dashboard.fixedStyle') || 'Firma Bloqueada'}
-            </span>
-          ) : (
-            <span className="text-[10px] bg-emerald-950/80 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-full backdrop-blur-sm font-titulo flex items-center gap-1">
-              <Sparkles className="w-2.5 h-2.5" />
-              Calibrado
-            </span>
-          )}
         </div>
       </div>
 
-      {/* ── Info del proyecto ── */}
-      <div className="p-4 flex-1 flex flex-col transition-colors duration-300">
-        <h3 className="font-titulo text-lg text-rdc-text font-semibold leading-tight mb-3 group-hover:text-rdc-accent transition-colors duration-200 line-clamp-1">
+      {/* ── Pie limpio debajo de la cubierta: título 2 líneas completo + fecha + acciones ── */}
+      <div className="p-2 flex flex-col gap-1 bg-rdc-secondary">
+        <h3
+          className="font-titulo text-[11px] font-bold leading-snug line-clamp-2 min-h-[28px] text-rdc-text group-hover:text-rdc-accent transition-colors"
+          title={proyecto.nombre}
+        >
           {proyecto.nombre}
         </h3>
+        <span className="text-[10px] text-rdc-muted opacity-60 font-titulo leading-none mb-1.5">
+          {formatearFecha(proyecto.created_at)}
+        </span>
 
-        {/* Estadísticas reales con iconos Lucide */}
-        {stats ? (
-          <div className="grid grid-cols-4 gap-1.5 mb-4">
-            {[
-              { val: stats.num_personajes,        label: t('dashboard.card.characters') || 'Personajes', icon: Users },
-              { val: stats.num_capitulos,         label: t('dashboard.card.chapters') || 'Capítulos',   icon: Layers },
-              { val: stats.num_paginas,           label: t('dashboard.card.pages') || 'Páginas',        icon: FileText },
-              { val: stats.num_imagenes_generadas, label: t('dashboard.card.images') || 'Imágenes',     icon: Sparkles },
-            ].map(({ val, label, icon: Icon }) => (
-              <div key={label} className="text-center bg-rdc-card rounded-xl py-2 px-1 transition-colors duration-300 flex flex-col items-center">
-                <Icon className="w-3.5 h-3.5 text-rdc-muted mb-0.5 opacity-80" />
-                <p className="font-manga text-base text-rdc-accent leading-none">
-                  {val ?? 0}
-                </p>
-                <p className="text-rdc-muted text-[9px] mt-0.5 uppercase tracking-wider font-titulo truncate w-full">
-                  {label}
-                </p>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-4 gap-1.5 mb-4">
-            {[...Array(4)].map((_, i) => (
-              <div key={i} className="h-14 bg-rdc-card rounded-xl animate-pulse-soft" />
-            ))}
-          </div>
-        )}
+        {/* Fila de acciones compacta (h-7 text-[11px]): Leer | 📊 ▾ | Borrar */}
+        <div className="flex items-center justify-between gap-1 pt-1 border-t border-rdc-border/80">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              onLeer(proyecto)
+            }}
+            className="h-7 px-2 rounded-lg bg-rdc-card hover:bg-rdc-accent text-rdc-accent hover:text-white border border-rdc-border text-[11px] font-titulo font-bold flex items-center gap-1 cursor-pointer transition-colors"
+            title={t('reader.readProject') || 'Leer cómic'}
+          >
+            <BookOpen className="w-3 h-3" />
+            <span>Leer</span>
+          </button>
 
-        {/* Fecha y acciones */}
-        <div className="flex items-center justify-between mt-auto pt-3 border-t border-rdc-border transition-colors duration-300">
-          <div className="flex items-center gap-1.5 text-rdc-muted text-xs font-titulo">
-            <Calendar className="w-3.5 h-3.5" />
-            <span>{formatearFecha(proyecto.created_at)}</span>
-          </div>
-
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <button
-              onClick={(e) => { e.stopPropagation(); onLeer(proyecto) }}
-              className="text-rdc-accent hover:text-rdc-accent-hover text-xs font-titulo font-semibold transition-colors duration-200 px-2.5 py-1.5 rounded-lg bg-rdc-card hover:bg-rdc-secondary border border-rdc-border flex items-center gap-1.5 shadow-xs cursor-pointer"
-              title={t('reader.readProject') || 'Leer cómic'}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                setStatsAbierto((v) => !v)
+              }}
+              className={`h-7 px-1.5 rounded-lg border text-[11px] font-titulo font-bold flex items-center gap-0.5 cursor-pointer transition-colors ${
+                statsAbierto
+                  ? 'bg-[#F6EFE2] border-[#E2D0B4] text-[#9E6B3B] dark:bg-amber-500/15 dark:border-amber-500/50 dark:text-amber-400'
+                  : 'bg-rdc-card border-rdc-border text-rdc-muted hover:text-rdc-text'
+              }`}
+              title="Ver información y estadísticas del proyecto"
             >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t('reader.readProject') || 'Leer'}</span>
+              <BarChart3 className="w-3 h-3" />
+              {statsAbierto ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
             </button>
+
             <button
-              onClick={(e) => { e.stopPropagation(); onEliminar(proyecto) }}
-              className="text-rdc-muted hover:text-rdc-error text-xs transition-colors duration-200 p-1.5 rounded-lg hover:bg-rdc-error/10 cursor-pointer"
-              title="Eliminar proyecto"
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                onEliminar(proyecto)
+              }}
+              className="h-7 w-7 rounded-lg text-rdc-muted hover:text-red-400 hover:bg-red-500/10 flex items-center justify-center cursor-pointer transition-colors"
+              title="Borrar proyecto"
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              <Trash2 className="w-3 h-3" />
             </button>
           </div>
         </div>
+
+        {/* Panel desplegable informativo en 1 sola columna (sin etiquetas cortadas) */}
+        {statsAbierto && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex flex-col gap-1.5 pt-2 mt-1 border-t border-rdc-border/70"
+          >
+            {/* Cabecera del desplegable: Formato + Estilo Visual */}
+            <div className="flex flex-wrap gap-1 pb-1.5 border-b border-rdc-border/60">
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-rdc-card border border-rdc-border text-rdc-muted font-titulo font-semibold">
+                {formatoLabel}
+              </span>
+              {estiloInfo && (
+                <span
+                  className={`text-[10px] px-2 py-0.5 rounded-full bg-[var(--mep-ai-bg)] text-[var(--mep-ai-text)] border border-[var(--mep-ai-border)] font-titulo font-semibold ${
+                    estiloInfo.capitalize ? 'capitalize' : ''
+                  }`}
+                  title={estiloInfo.nombre}
+                >
+                  {estiloInfo.nombre}
+                </span>
+              )}
+            </div>
+
+            {/* 4 filas limpias en 1 sola columna */}
+            {[
+              { label: 'Personajes', val: stats?.num_personajes ?? 0, icon: Users },
+              { label: 'Capítulos', val: stats?.num_capitulos ?? 0, icon: Layers },
+              { label: 'Páginas', val: stats?.num_paginas ?? 0, icon: FileText },
+              { label: 'Imágenes IA', val: stats?.num_imagenes_generadas ?? 0, icon: Sparkles },
+            ].map(({ label, val, icon: Icon }) => (
+              <div
+                key={label}
+                className="flex items-center justify-between px-2 py-1 rounded-lg bg-rdc-card border border-rdc-border/60 text-[11px]"
+              >
+                <span className="flex items-center gap-1.5 text-rdc-muted font-titulo">
+                  <Icon className="w-3.5 h-3.5 text-rdc-accent shrink-0" />
+                  <span>{label}</span>
+                </span>
+                <span className="font-mono font-bold text-rdc-text">{val}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )

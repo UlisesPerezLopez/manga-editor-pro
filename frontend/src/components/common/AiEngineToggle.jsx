@@ -58,10 +58,10 @@ export default function AiEngineToggle({ variant = 'default' }) {
     await setAiMode(nuevoModo)
   }
 
-  // Estilos del badge según variante
+  // Estilos del badge usando tokens semánticos armónicos (--mep-ai-*)
   const badgeClasses = esLocal
-    ? 'bg-purple-950/70 border-purple-500/50 text-purple-200 hover:border-purple-400 shadow-xs'
-    : 'bg-emerald-950/70 border-emerald-500/50 text-emerald-200 hover:border-emerald-400 shadow-xs'
+    ? 'mep-ai-badge hover:brightness-95 dark:hover:brightness-110 shadow-xs'
+    : 'bg-emerald-50 border-emerald-700/30 text-emerald-950 hover:border-emerald-700/60 dark:bg-emerald-950/70 dark:border-emerald-500/50 dark:text-emerald-200 dark:hover:border-emerald-400 shadow-xs'
 
   return (
     <div className="relative" ref={menuRef}>
@@ -80,7 +80,7 @@ export default function AiEngineToggle({ variant = 'default' }) {
           )}
         </span>
         <span className="font-semibold hidden sm:inline text-[11px]">
-          {esLocal ? (t('aiEngine.localGpu') || 'Local GPU') : (t('aiEngine.cloudFree') || 'Cloud Free')}
+          {esLocal ? 'Local AI: Ollama + ComfyUI' : (t('aiEngine.cloudFree') || 'Cloud Free')}
         </span>
 
         {/* Indicador de estado de conexión */}
@@ -112,22 +112,22 @@ export default function AiEngineToggle({ variant = 'default' }) {
 
       {/* Panel Desplegable Flotante hacia Abajo */}
       {menuAbierto && (
-        <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-2xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 shadow-[6px_6px_0px_0px_rgba(0,0,0,0.9)] z-[9999] p-4 animate-in fade-in zoom-in-95 duration-150">
-          <div className="flex items-center justify-between pb-2.5 border-b border-slate-200 dark:border-slate-800 mb-3">
-            <h3 className="font-titulo text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-rdc-accent" />
+        <div className="absolute right-0 top-full mt-2 w-80 sm:w-96 rounded-2xl bg-[var(--mep-surface)] text-[var(--mep-text)] border border-[var(--mep-border)] shadow-xl z-[9999] p-4 animate-in fade-in zoom-in-95 duration-150">
+          <div className="flex items-center justify-between pb-2.5 border-b border-[var(--mep-border)] mb-3">
+            <h3 className="font-titulo text-sm font-bold text-[var(--mep-text)] flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[var(--mep-accent)]" />
               <span>{t('aiEngine.title') || 'Motor de Inteligencia Artificial'}</span>
             </h3>
             <button
               onClick={() => setMenuAbierto(false)}
-              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-xs p-1 cursor-pointer font-bold"
+              className="text-[var(--mep-text-muted)] hover:text-[var(--mep-text)] text-xs p-1 cursor-pointer font-bold"
             >
               ✕
             </button>
           </div>
 
-          <p className="text-slate-600 dark:text-slate-300 text-xs font-titulo leading-relaxed mb-3">
-            {t('aiEngine.cloudFreeDesc') || 'Alterna entre el motor en la nube de alta disponibilidad y el motor local acelerado por GPU.'}
+          <p className="text-[var(--mep-text-muted)] text-xs font-titulo leading-relaxed mb-3">
+            {t('aiEngine.modalSubtitle') || 'Elige dónde ejecutar los modelos de texto e imagen.'}
           </p>
 
           {/* Opciones de Motor en Tarjetas Interactivas */}
@@ -136,31 +136,31 @@ export default function AiEngineToggle({ variant = 'default' }) {
             {/* Opción 1: Cloud Gratis */}
             <div
               onClick={() => handleSeleccionarModo('cloud_free')}
-              className={`p-3 rounded-xl border-2 transition-all duration-200 cursor-pointer flex flex-col justify-between relative ${
+              className={`p-3 rounded-xl border transition-all duration-200 cursor-pointer flex flex-col justify-between relative ${
                 !esLocal
-                  ? 'bg-emerald-50 dark:bg-emerald-950/30 border-black dark:border-amber-400 shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] ring-2 ring-emerald-600/30'
-                  : 'bg-slate-50 dark:bg-slate-800/80 border-slate-900 dark:border-slate-700 hover:border-black dark:hover:border-slate-500'
+                  ? 'bg-[var(--mep-bg)] border-[var(--mep-accent)] shadow-sm ring-1 ring-[var(--mep-accent)]'
+                  : 'bg-[var(--mep-bg)] border-[var(--mep-border)] hover:border-[var(--mep-accent)]'
               }`}
             >
               {!esLocal && (
-                <div className="absolute top-2.5 right-2.5 bg-emerald-600 text-white text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full font-titulo shadow-xs flex items-center gap-0.5">
-                  <Check className="w-2.5 h-2.5 stroke-[3]" /> Activo
+                <div className="absolute top-2.5 right-2.5 bg-[var(--mep-accent)] text-[var(--mep-accent-text)] text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full font-titulo shadow-xs flex items-center gap-0.5">
+                  <Check className="w-2.5 h-2.5 stroke-[3]" /> {t('aiEngine.active') || 'Activo'}
                 </div>
               )}
               <div className="flex items-center gap-2.5 mb-1.5">
-                <div className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex-shrink-0">
+                <div className="p-1.5 rounded-lg bg-[var(--mep-surface)] border border-[var(--mep-border)] text-[var(--mep-accent)] flex-shrink-0">
                   <MangaIcon name="modo_cloud" size={18} />
                 </div>
                 <div>
-                  <h4 className="font-titulo text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                  <h4 className="font-titulo text-xs font-bold text-[var(--mep-text)] leading-tight">
                     {t('aiEngine.cloudFree') || 'Cloud Free (Zero-Cost)'}
                   </h4>
-                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold font-titulo">
+                  <span className="text-[10px] text-[var(--mep-accent)] font-bold font-titulo">
                     {t('aiEngine.recommended') || 'Recomendado · Gemini 2.5'}
                   </span>
                 </div>
               </div>
-              <p className="text-slate-600 dark:text-slate-400 text-[11px] leading-snug">
+              <p className="text-[var(--mep-text-muted)] text-[11px] leading-snug">
                 {t('aiEngine.cloudFreeDesc') || 'Generación en la nube ultrarrápida sin requerir tarjeta gráfica dedicada.'}
               </p>
             </div>
@@ -168,31 +168,31 @@ export default function AiEngineToggle({ variant = 'default' }) {
             {/* Opción 2: Local GPU */}
             <div
               onClick={() => handleSeleccionarModo('local')}
-              className={`p-3 rounded-xl border-2 transition-all duration-200 cursor-pointer flex flex-col justify-between relative ${
+              className={`p-3 rounded-xl border transition-all duration-200 cursor-pointer flex flex-col justify-between relative ${
                 esLocal
-                  ? 'bg-purple-50 dark:bg-purple-950/30 border-black dark:border-amber-400 shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] ring-2 ring-purple-600/30'
-                  : 'bg-slate-50 dark:bg-slate-800/80 border-slate-900 dark:border-slate-700 hover:border-black dark:hover:border-slate-500'
+                  ? 'bg-[var(--mep-bg)] border-[var(--mep-accent)] shadow-sm ring-1 ring-[var(--mep-accent)]'
+                  : 'bg-[var(--mep-bg)] border-[var(--mep-border)] hover:border-[var(--mep-accent)]'
               }`}
             >
               {esLocal && (
-                <div className="absolute top-2.5 right-2.5 bg-purple-600 text-white text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full font-titulo shadow-xs flex items-center gap-0.5">
-                  <Check className="w-2.5 h-2.5 stroke-[3]" /> Activo
+                <div className="absolute top-2.5 right-2.5 bg-[var(--mep-accent)] text-[var(--mep-accent-text)] text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-full font-titulo shadow-xs flex items-center gap-0.5">
+                  <Check className="w-2.5 h-2.5 stroke-[3]" /> {t('aiEngine.active') || 'Activo'}
                 </div>
               )}
               <div className="flex items-center gap-2.5 mb-1.5">
-                <div className="p-1.5 rounded-lg bg-purple-500/20 text-purple-600 dark:text-purple-400 flex-shrink-0">
+                <div className="p-1.5 rounded-lg bg-[var(--mep-surface)] border border-[var(--mep-border)] text-[var(--mep-accent)] flex-shrink-0">
                   <MangaIcon name="modo_local_gpu" size={18} />
                 </div>
                 <div>
-                  <h4 className="font-titulo text-xs font-bold text-slate-900 dark:text-white leading-tight">
+                  <h4 className="font-titulo text-xs font-bold text-[var(--mep-text)] leading-tight">
                     {t('aiEngine.localGpu') || 'Local GPU (Offline)'}
                   </h4>
-                  <span className="text-[10px] text-purple-600 dark:text-purple-400 font-bold font-titulo">
+                  <span className="text-[10px] text-[var(--mep-accent)] font-bold font-titulo">
                     {t('aiEngine.unlimitedLocal') || 'Privacidad Total · Ollama'}
                   </span>
                 </div>
               </div>
-              <p className="text-slate-600 dark:text-slate-400 text-[11px] leading-snug">
+              <p className="text-[var(--mep-text-muted)] text-[11px] leading-snug">
                 {t('aiEngine.localGpuDesc') || 'Ejecución 100% offline en tu tarjeta gráfica con Ollama y ComfyUI.'}
               </p>
             </div>
@@ -200,33 +200,33 @@ export default function AiEngineToggle({ variant = 'default' }) {
           </div>
 
           {/* Estado de Diagnóstico */}
-          <div className="bg-slate-100 dark:bg-slate-800/60 border border-slate-300 dark:border-slate-700 rounded-xl p-2.5 space-y-2 mb-3">
+          <div className="bg-[var(--mep-bg)] border border-[var(--mep-border)] rounded-xl p-2.5 space-y-2 mb-3">
             <div className="flex items-center justify-between">
-              <span className="font-titulo text-[10px] uppercase tracking-wider font-bold text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
-                <Activity className="w-3 h-3 text-rdc-accent" />
-                Diagnóstico de Servicios
+              <span className="font-titulo text-[10px] uppercase tracking-wider font-bold text-[var(--mep-text-muted)] flex items-center gap-1.5">
+                <Activity className="w-3 h-3 text-[var(--mep-accent)]" />
+                {t('aiEngine.serviceDiagnostics') || 'Diagnóstico de Servicios'}
               </span>
               <button
-                onClick={() => verificarEstadoIA()}
+                onClick={() => verificarEstadoIA(true)}
                 disabled={verificando}
-                className="text-rdc-accent hover:text-rdc-accent-hover text-[11px] font-titulo font-semibold flex items-center gap-1 cursor-pointer"
+                className="text-[var(--mep-accent)] hover:opacity-80 text-[11px] font-titulo font-semibold flex items-center gap-1 cursor-pointer"
               >
                 <RefreshCw className={`w-3 h-3 ${verificando ? 'animate-spin' : ''}`} />
-                {verificando ? 'Comprobando...' : 'Revisar'}
+                {verificando ? (t('aiEngine.checking') || 'Comprobando...') : (t('aiEngine.check') || 'Revisar')}
               </button>
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-[11px] font-titulo">
-              <div className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                <span className="text-slate-700 dark:text-slate-300">Ollama</span>
-                <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold ${ollamaOk ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-red-500/20 text-red-500'}`}>
-                  {ollamaOk ? 'Operativo' : 'Inactivo'}
+              <div className="p-1.5 rounded-lg bg-[var(--mep-surface)] border border-[var(--mep-border)] flex items-center justify-between">
+                <span className="text-[var(--mep-text)]">Ollama</span>
+                <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${ollamaOk ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-red-500/20 text-red-500'}`}>
+                  {ollamaOk ? (t('aiEngine.operational') || 'Operativo') : (t('aiEngine.inactive') || 'Inactivo')}
                 </span>
               </div>
-              <div className="p-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                <span className="text-slate-700 dark:text-slate-300">ComfyUI</span>
-                <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold ${comfyOk ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-red-500/20 text-red-500'}`}>
-                  {comfyOk ? 'Operativo' : 'Inactivo'}
+              <div className="p-1.5 rounded-lg bg-[var(--mep-surface)] border border-[var(--mep-border)] flex items-center justify-between">
+                <span className="text-[var(--mep-text)]">ComfyUI</span>
+                <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold ${comfyOk ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400' : 'bg-red-500/20 text-red-500'}`}>
+                  {comfyOk ? (t('aiEngine.operational') || 'Operativo') : (t('aiEngine.inactive') || 'Inactivo')}
                 </span>
               </div>
             </div>
@@ -237,7 +237,7 @@ export default function AiEngineToggle({ variant = 'default' }) {
             <button
               type="button"
               onClick={() => setMenuAbierto(false)}
-              className="bg-rdc-accent hover:bg-rdc-accent-hover text-white font-titulo font-semibold text-xs px-4 py-1.5 rounded-xl transition-all shadow-xs cursor-pointer"
+              className="bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] font-titulo font-semibold text-xs px-4 py-1.5 rounded-xl transition-all shadow-xs cursor-pointer"
             >
               {t('common.done') || 'Listo'}
             </button>

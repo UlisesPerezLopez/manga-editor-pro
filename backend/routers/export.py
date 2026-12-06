@@ -7,8 +7,10 @@
 
 import os
 import io
+import re
 import base64
 import tempfile
+import unicodedata
 from pathlib import Path
 from typing import List
 
@@ -21,6 +23,17 @@ from database.models import Proyecto, Capitulo, Pagina, Usuario
 from utils.dependencies import get_current_user
 
 router = APIRouter(prefix="/export", tags=["Exportación"])
+
+
+def _sanitizar_filename_http(nombre: str) -> str:
+    """
+    Sanitiza un nombre de archivo para usarlo en cabeceras HTTP Content-Disposition
+    100% compatibles con ASCII / Latin-1 (evita UnicodeEncodeError en Starlette).
+    """
+    texto = str(nombre or "")
+    ascii_str = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode("ascii")
+    limpio = re.sub(r"[^A-Za-z0-9._-]+", "_", ascii_str).strip("._-")
+    return limpio or "comic_mep"
 
 
 @router.post("/pdf-capitulo/{proyecto_id}/{capitulo_id}")
@@ -97,8 +110,8 @@ async def exportar_pdf_capitulo(
             pdf.add_page()
 
             # Calcular dimensiones manteniendo proporción
-            img = Image.open(tmp_path)
-            w_img, h_img = img.size
+            with Image.open(tmp_path) as img:
+                w_img, h_img = img.size
             proporcion = w_img / h_img
 
             # A4: 210 × 297 mm — dejar 10mm de margen
@@ -119,15 +132,13 @@ async def exportar_pdf_capitulo(
             pdf.image(tmp_path, x=x, y=y, w=w_pdf, h=h_pdf)
             print(f"   ✅ Página {i + 1}/{len(paginas_b64)} añadida al PDF")
 
-        # Generar el PDF en memoria
-        nombre_archivo = (
+        # Generar el PDF en memoria con nombre 100% ASCII/Latin-1 para Content-Disposition
+        safe_name = _sanitizar_filename_http(
             f"{proyecto.nombre}_{capitulo.titulo or f'Cap{capitulo.numero}'}"
-            .replace(" ", "_")
-            .replace("/", "-")
         )
-        nombre_archivo = f"{nombre_archivo}.pdf"
+        nombre_archivo = f"{safe_name}.pdf"
 
-        pdf_bytes = pdf.output()
+        pdf_bytes = bytes(pdf.output())
 
         print(f"✅ PDF generado: {nombre_archivo} "
               f"({len(pdf_bytes) / 1024:.1f} KB)")
@@ -179,7 +190,8 @@ async def exportar_png_pagina(
 
     imagen_bytes = base64.b64decode(pagina_b64)
 
-    nombre_archivo = f"{nombre}.png"
+    safe_name = _sanitizar_filename_http(nombre)
+    nombre_archivo = safe_name if safe_name.lower().endswith(".png") else f"{safe_name}.png"
 
     return StreamingResponse(
         io.BytesIO(imagen_bytes),

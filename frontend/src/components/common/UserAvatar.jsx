@@ -18,31 +18,21 @@ import {
 } from 'lucide-react'
 import useAuthStore from '../../store/authStore'
 import useAiStore from '../../store/aiStore'
+import ThemeToggle from './ThemeToggle'
+import LanguageSelector from './LanguageSelector'
+import MangaIcon from './MangaIcon'
 
-// Importar catálogo oficial de avatares Manga entintados
-import { MANGA_AVATARS } from '../../assets/avatars'
+// Importar catálogo oficial de 16 avatares ilustrados HD
+import { HD_USER_AVATARS, DEFAULT_USER_AVATAR } from '../../assets/avatars'
 
-const AVATARES_PREDETERMINADOS = [
-  { id: 'espadachin_shonen',            nombre: 'Espadachín Shōnen 1',   src: MANGA_AVATARS.espadachin_shonen },
-  { id: 'espadachin_shonen2',           nombre: 'Espadachín Shōnen 2',   src: MANGA_AVATARS.espadachin_shonen2 },
-  { id: 'hechicera_mistica',            nombre: 'Hechicera Mística 1',   src: MANGA_AVATARS.hechicera_mistica },
-  { id: 'hechicera_mistica2',           nombre: 'Hechicera Mística 2',   src: MANGA_AVATARS.hechicera_mistica2 },
-  { id: 'detective_cyberpunk',          nombre: 'Detective Cyberpunk 1', src: MANGA_AVATARS.detective_cyberpunk },
-  { id: 'detective_cyberpunk2',         nombre: 'Detective Cyberpunk 2', src: MANGA_AVATARS.detective_cyberpunk2 },
-  { id: 'detective_cyberpunk3',         nombre: 'Detective Cyberpunk 3', src: MANGA_AVATARS.detective_cyberpunk3 },
-  { id: 'piloto_mecha_ingeniera',       nombre: 'Piloto Mecha 1',        src: MANGA_AVATARS.piloto_mecha_ingeniera },
-  { id: 'piloto_mecha_ingeniera2',      nombre: 'Piloto Mecha 2',        src: MANGA_AVATARS.piloto_mecha_ingeniera2 },
-  { id: 'sensei_maestro_veterano',      nombre: 'Sensei Veterano 1',     src: MANGA_AVATARS.sensei_maestro_veterano },
-  { id: 'sensei_maestro_veterano2',     nombre: 'Sensei Veterano 2',     src: MANGA_AVATARS.sensei_maestro_veterano2 },
-  { id: 'villano_cerebral_cientifico',  nombre: 'Villano Cerebral 1',    src: MANGA_AVATARS.villano_cerebral_cientifico },
-  { id: 'villano_cerebral_cientifico2', nombre: 'Villano Cerebral 2',    src: MANGA_AVATARS.villano_cerebral_cientifico2 },
-]
+const AVATARES_PREDETERMINADOS = HD_USER_AVATARS
 
-export default function UserAvatar({ showName = true, className = '' }) {
+export default function UserAvatar({ showName = true, className = '', onOpenBackup = null }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const { usuario, actualizarAvatar, logout } = useAuthStore()
-  const { aiMode } = useAiStore()
+  const { aiMode, providerMode } = useAiStore()
+  const esLocal = providerMode === 'local' || aiMode === 'local'
   
   const [menuAbierto, setMenuAbierto] = useState(false)
   const [cargandoImagen, setCargandoImagen] = useState(false)
@@ -62,7 +52,7 @@ export default function UserAvatar({ showName = true, className = '' }) {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [menuAbierto])
 
-  const avatarActual = usuario?.avatar_url || MANGA_AVATARS.espadachin_shonen
+  const avatarActual = usuario?.avatar_url || DEFAULT_USER_AVATAR
   const nombreMostrar = usuario?.nombre_artistico || usuario?.username || 'Mangaka'
 
   const handleSeleccionarPreset = async (src) => {
@@ -154,17 +144,46 @@ export default function UserAvatar({ showName = true, className = '' }) {
               </p>
               <p className="text-xs text-rdc-muted truncate">{usuario?.email}</p>
               <div className="flex items-center gap-1.5 mt-1">
-                {aiMode === 'local' ? (
-                  <span className="text-[10px] bg-purple-500/10 text-purple-400 border border-purple-500/20 px-1.5 py-0.5 rounded-full flex items-center gap-1 font-mono">
-                    <Cpu className="w-2.5 h-2.5" /> Qwen Local
+                {esLocal ? (
+                  <span className="mep-ai-badge text-[10px] border px-1.5 py-0.5 rounded-full flex items-center gap-1 font-mono">
+                    <Cpu className="w-2.5 h-2.5" /> Ollama + ComfyUI Local
                   </span>
                 ) : (
-                  <span className="text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-1.5 py-0.5 rounded-full flex items-center gap-1 font-mono">
+                  <span className="text-[10px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-600/25 px-1.5 py-0.5 rounded-full flex items-center gap-1 font-mono">
                     <Cloud className="w-2.5 h-2.5" /> Cloud Free
                   </span>
                 )}
               </div>
             </div>
+          </div>
+
+          {/* Preferencias rápidas: Tema, Idioma y Backup */}
+          <div className="mb-3 pb-3 border-b border-rdc-border space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-titulo font-semibold text-rdc-muted uppercase tracking-wider">
+                {t('nav.theme') || 'Tema'}
+              </span>
+              <ThemeToggle />
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-titulo font-semibold text-rdc-muted uppercase tracking-wider">
+                {t('nav.language') || 'Idioma'}
+              </span>
+              <LanguageSelector />
+            </div>
+            {onOpenBackup && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuAbierto(false)
+                  onOpenBackup()
+                }}
+                className="w-full py-2 px-3 bg-rdc-card hover:bg-rdc-secondary border border-rdc-border hover:border-rdc-accent rounded-xl text-xs font-titulo font-semibold text-rdc-text flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <MangaIcon name="backup" size={16} />
+                <span>{t('backup.title') || 'Backup'}</span>
+              </button>
+            )}
           </div>
 
           {/* Selector de Avatares Manga Predeterminados */}
@@ -173,28 +192,30 @@ export default function UserAvatar({ showName = true, className = '' }) {
               <Sparkles className="w-3.5 h-3.5 text-rdc-accent" />
               {t('avatar.selectPreset') || 'Elige tu Avatar Manga'}
             </p>
-            <div className="grid grid-cols-5 gap-2 max-h-48 overflow-y-auto pr-1 py-1 custom-scrollbar">
+            <div className="grid grid-cols-4 gap-2 max-h-60 overflow-y-auto pr-1 py-1 custom-scrollbar">
               {AVATARES_PREDETERMINADOS.map(av => {
                 const esActivo = avatarActual === av.src
                 return (
                   <button
                     key={av.id}
+                    type="button"
                     onClick={() => handleSeleccionarPreset(av.src)}
-                    className={`relative w-9 h-9 rounded-lg overflow-hidden border bg-white hover:scale-110 transition-transform cursor-pointer flex-shrink-0 ${
+                    className={`relative aspect-square w-full rounded-lg overflow-hidden border bg-slate-900/20 hover:scale-105 transition-transform cursor-pointer ${
                       esActivo
-                        ? 'border-black dark:border-amber-400 ring-2 ring-emerald-500/60 shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)]'
-                        : 'border-slate-900 dark:border-slate-600 hover:border-black dark:hover:border-slate-400'
+                        ? 'border-rdc-accent ring-2 ring-rdc-accent ring-offset-1 ring-offset-rdc-secondary shadow-sm'
+                        : 'border-rdc-border hover:border-rdc-accent/70'
                     }`}
                     title={av.nombre}
                   >
                     <img
                       src={av.src}
                       alt={av.nombre}
-                      className="w-full h-full object-cover"
+                      className="w-full h-full object-cover rounded-lg"
+                      loading="lazy"
                     />
                     {esActivo && (
-                      <div className="absolute inset-0 bg-emerald-600/30 dark:bg-amber-500/30 flex items-center justify-center">
-                        <Check className="w-4 h-4 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)] stroke-[3]" />
+                      <div className="absolute inset-0 bg-rdc-accent/25 flex items-center justify-center">
+                        <Check className="w-4 h-4 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] stroke-[3]" />
                       </div>
                     )}
                   </button>
@@ -219,7 +240,7 @@ export default function UserAvatar({ showName = true, className = '' }) {
             className="w-full py-2 px-3 bg-rdc-card hover:bg-rdc-secondary border border-rdc-border hover:border-rdc-accent rounded-xl text-xs font-titulo font-semibold text-rdc-text flex items-center justify-center gap-2 transition-all duration-200 mb-2 shadow-xs cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5 text-rdc-accent" />
-            {cargandoImagen ? 'Actualizando...' : (t('avatar.uploadCustom') || 'Subir Imagen Propia')}
+            {cargandoImagen ? 'Actualizando...' : (t('avatar.uploadCustom') || 'Subir Avatar Propio')}
           </button>
 
           {/* Separador */}

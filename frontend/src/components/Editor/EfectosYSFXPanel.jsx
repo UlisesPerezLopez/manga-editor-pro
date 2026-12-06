@@ -13,17 +13,17 @@ export default function EfectosYSFXPanel({ canvasRef, onActualizar, onInsertarSF
   const [subTab, setSubTab] = useState('fx') // 'fx' (cinéticos) | 'sfx' (onomatopeyas)
 
   return (
-    <div className="flex flex-col h-full bg-rdc-secondary text-rdc-text text-xs">
+    <div className="flex flex-col h-full bg-[var(--mep-surface)] text-[var(--mep-text)] text-xs">
       {/* ── Selector de Sub-pestañas Ergonómico ── */}
-      <div className="p-2 border-b border-rdc-border bg-slate-900/60 flex-shrink-0">
-        <div className="grid grid-cols-2 gap-1 bg-rdc-primary p-0.5 rounded-lg border border-rdc-border">
+      <div className="p-2 border-b border-[var(--mep-border)] bg-[var(--mep-bg)] flex-shrink-0">
+        <div className="grid grid-cols-2 gap-1 bg-[var(--mep-surface)] p-0.5 rounded-lg border border-[var(--mep-border)]">
           <button
             type="button"
             onClick={() => setSubTab('fx')}
             className={`py-1.5 px-2 rounded-md font-titulo font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
               subTab === 'fx'
-                ? 'bg-amber-500 text-slate-950 shadow-xs'
-                : 'text-rdc-muted hover:text-rdc-text hover:bg-rdc-card'
+                ? 'bg-[var(--mep-accent)] text-[var(--mep-accent-text)] shadow-xs'
+                : 'text-[var(--mep-text-muted)] hover:text-[var(--mep-text)] hover:bg-[var(--mep-bg)]'
             }`}
             title={t('editor.fx.linesAndTonesTitle')}
           >
@@ -36,8 +36,8 @@ export default function EfectosYSFXPanel({ canvasRef, onActualizar, onInsertarSF
             onClick={() => setSubTab('sfx')}
             className={`py-1.5 px-2 rounded-md font-titulo font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
               subTab === 'sfx'
-                ? 'bg-amber-500 text-slate-950 shadow-xs'
-                : 'text-rdc-muted hover:text-rdc-text hover:bg-rdc-card'
+                ? 'bg-[var(--mep-accent)] text-[var(--mep-accent-text)] shadow-xs'
+                : 'text-[var(--mep-text-muted)] hover:text-[var(--mep-text)] hover:bg-[var(--mep-bg)]'
             }`}
             title={t('editor.fx.sfxTitle')}
           >

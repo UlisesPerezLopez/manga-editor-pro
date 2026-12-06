@@ -1,0 +1,246 @@
+{
+  "7": {
+    "inputs": {
+      "filename_prefix": "sdxl_simple",
+      "images": [
+        "14",
+        0
+      ]
+    },
+    "class_type": "SaveImage",
+    "_meta": {
+      "title": "Save Image",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "10": {
+    "inputs": {
+      "text": "mep_mortadela_y_salchichon_style, 1970s Spanish humor comic illustration, solo character, a completely bald cartoon man with an enormous horizontal bulbous nose and round glasses wearing a black suit and a small red bow tie, sprinting frantically to the left along a sunny wooden harbor pier with arms flailing wide and motion lines, classic small red fishing boat moored on calm blue water, lighthouse and seagulls in the bright sky in the background, bold black ink outlines, vibrant flat retro comic colors",
+      "clip": [
+        "17",
+        1
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Positive Prompt",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "11": {
+    "inputs": {
+      "text": "ahoge, single hair strand, hair, mustache, beard, hat, holding objects, necktie, white bow tie, floating objects, pebbles, monochrome, washed out, signs, text, letters, speech bubble, panel border, 2boys, multiple people, realistic shading, 3d, deformed hands, extra fingers, fused hand and nose",
+      "clip": [
+        "17",
+        1
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Negative Prompt",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "12": {
+    "inputs": {
+      "seed": 520176414687373,
+      "steps": 30,
+      "cfg": 5.5,
+      "sampler_name": "dpmpp_2m_sde",
+      "scheduler": "karras",
+      "denoise": 1,
+      "model": [
+        "35",
+        0
+      ],
+      "positive": [
+        "10",
+        0
+      ],
+      "negative": [
+        "11",
+        0
+      ],
+      "latent_image": [
+        "13",
+        0
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "13": {
+    "inputs": {
+      "width": 1152,
+      "height": 896,
+      "batch_size": 1
+    },
+    "class_type": "EmptyLatentImage",
+    "_meta": {
+      "title": "Empty Latent",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "14": {
+    "inputs": {
+      "samples": [
+        "12",
+        0
+      ],
+      "vae": [
+        "15",
+        2
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "15": {
+    "inputs": {
+      "ckpt_name": "albedobaseXL_v31Large.safetensors"
+    },
+    "class_type": "CheckpointLoaderSimple",
+    "_meta": {
+      "title": "Load Checkpoint",
+      "cnr_id": "comfy-core",
+      "ver": "0.33.0"
+    }
+  },
+  "17": {
+    "inputs": {
+      "lora_name": "mep_mortadela_y_salchichon.safetensors",
+      "strength_model": 0.8,
+      "strength_clip": 0.5,
+      "model": [
+        "15",
+        0
+      ],
+      "clip": [
+        "15",
+        1
+      ]
+    },
+    "class_type": "LoraLoader",
+    "_meta": {
+      "title": "Load LoRA (Model and CLIP)"
+    }
+  },
+  "19": {
+    "inputs": {
+      "preset": "PLUS (high strength)",
+      "model": [
+        "17",
+        0
+      ]
+    },
+    "class_type": "IPAdapterUnifiedLoader",
+    "_meta": {
+      "title": "IPAdapter Unified Loader"
+    }
+  },
+  "20": {
+    "inputs": {
+      "image": "mortadeloyfilemon10.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "Load Image"
+    }
+  },
+  "23": {
+    "inputs": {
+      "interpolation": "LANCZOS",
+      "crop_position": "pad",
+      "sharpening": 0.1,
+      "image": [
+        "47",
+        0
+      ]
+    },
+    "class_type": "PrepImageForClipVision",
+    "_meta": {
+      "title": "Prep Image For ClipVision"
+    }
+  },
+  "35": {
+    "inputs": {
+      "scale": 1.25,
+      "model": [
+        "39",
+        0
+      ]
+    },
+    "class_type": "PerturbedAttentionGuidance",
+    "_meta": {
+      "title": "PerturbedAttentionGuidance"
+    }
+  },
+  "39": {
+    "inputs": {
+      "weight_style": 0.5,
+      "weight_composition": 0,
+      "expand_style": false,
+      "combine_embeds": "average",
+      "start_at": 0.15,
+      "end_at": 0.95,
+      "embeds_scaling": "K+V w/ C penalty",
+      "model": [
+        "19",
+        0
+      ],
+      "ipadapter": [
+        "19",
+        1
+      ],
+      "image_style": [
+        "23",
+        0
+      ],
+      "image_composition": [
+        "23",
+        0
+      ]
+    },
+    "class_type": "IPAdapterStyleComposition",
+    "_meta": {
+      "title": "IPAdapter Style & Composition SDXL"
+    }
+  },
+  "47": {
+    "inputs": {
+      "images.image0": [
+        "20",
+        0
+      ],
+      "images.image1": [
+        "48",
+        0
+      ]
+    },
+    "class_type": "BatchImagesNode",
+    "_meta": {
+      "title": "Batch Images"
+    }
+  },
+  "48": {
+    "inputs": {
+      "image": "mortadeloyfilemon24.png"
+    },
+    "class_type": "LoadImage",
+    "_meta": {
+      "title": "Load Image"
+    }
+  }
+}

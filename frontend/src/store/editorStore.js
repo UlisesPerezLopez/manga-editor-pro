@@ -178,32 +178,54 @@ const useEditorStore = create((set, get) => ({
     }
   },
 
-  guardarCanvas: async (idProyecto, idPagina, canvasJson) => {
+  guardarCanvas: async (idProyecto, idPagina, canvasJson, thumbnailUrl = null) => {
     set({ guardando: true })
 
-    // 1. Guardar de forma inmediata en IndexedDB (offline-safe)
-    await guardarBorradorLocal(idProyecto, idPagina, canvasJson)
+    const canvasJsonStr =
+      typeof canvasJson === 'string' ? canvasJson : JSON.stringify(canvasJson)
 
-    // 2. Intentar guardar en backend FastAPI si hay red
+    // 1. Guardar de forma inmediata en IndexedDB (offline-safe)
+    await guardarBorradorLocal(idProyecto, idPagina, canvasJsonStr)
+
+    // 2. Intentar guardar en backend FastAPI si hay red (junto al preview renderizado)
     try {
-      await chaptersAPI.guardarCanvas(idProyecto, idPagina, {
-        canvas_json: canvasJson
-      })
+      const payload = { canvas_json: canvasJsonStr }
+      if (thumbnailUrl) payload.thumbnail_url = thumbnailUrl
+
+      const resp = await chaptersAPI.guardarCanvas(idProyecto, idPagina, payload)
       await marcarBorradorSincronizado(idProyecto, idPagina)
 
-      set({
+      const thumbFinal = resp?.data?.datos?.thumbnail_url || thumbnailUrl || null
+
+      set((state) => ({
         guardando: false,
         borradorPendiente: false,
-        ultimoGuardado: new Date()
-      })
-      return { exito: true, online: true }
+        ultimoGuardado: new Date(),
+        paginaActiva:
+          state.paginaActiva?.id === idPagina
+            ? {
+                ...state.paginaActiva,
+                canvas_json: canvasJsonStr,
+                ...(thumbFinal ? { thumbnail_url: thumbFinal } : {}),
+              }
+            : state.paginaActiva,
+        capitulos: thumbFinal
+          ? state.capitulos.map((c) => ({
+              ...c,
+              paginas: (c.paginas || []).map((p) =>
+                p.id === idPagina ? { ...p, thumbnail_url: thumbFinal } : p
+              ),
+            }))
+          : state.capitulos,
+      }))
+      return { exito: true, online: true, thumbnail_url: thumbFinal }
     } catch (e) {
       console.warn('Guardado en servidor fallido. Guardado preservado en IndexedDB:', e)
       set({
         guardando: false,
-        ultimoGuardado: new Date()
+        ultimoGuardado: new Date(),
       })
-      return { exito: true, online: false, localOffline: true }
+      return { exito: true, online: false, localOffline: true, thumbnail_url: thumbnailUrl }
     }
   },
 

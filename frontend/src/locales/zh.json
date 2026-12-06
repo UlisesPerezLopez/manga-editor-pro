@@ -14,14 +14,16 @@
     "editor": "编辑器",
     "logout": "退出登录",
     "newProject": "新建项目",
-    "back": "返回"
+    "back": "返回",
+    "theme": "主题",
+    "language": "语言"
   },
   "landing": {
     "heroBadge": "🎌 Powered by Gemini 2.5 Flash + Flux AI",
     "heroTitle": "MEP",
     "heroSubtitle": "Manga Editor Pro",
     "heroDescription": "终极专业级AI漫画创作工作流。从剧情构思、分镜绘制到超清印刷级导出，保证每一格漫画画风与角色绝对一致。",
-    "getStarted": "免费开启创作 →",
+    "getStarted": "免费开启创作",
     "haveAccount": "已有账号",
     "threeModesTitle": "三种漫画创作模式",
     "threeModesSubtitle": "选择契合你艺术视野的创作路径",
@@ -32,7 +34,7 @@
       },
       "legendary": {
         "title": "经典风格",
-        "desc": "精选15+种经典大师画风，免去繁琐配置，立即开画。"
+        "desc": "精选25种经典传奇画风，免去繁琐配置，立即开画。"
       },
       "random": {
         "title": "随机融合",
@@ -44,15 +46,15 @@
     "features": {
       "visualSignature": {
         "title": "专属视觉签名 (DNA)",
-        "desc": "上传5-10张画风参考图，AI精准提炼笔触、色彩与光影，使每一格漫画如同出自同一画师之手。"
+        "desc": "上传20+张参考图创建专属画风/LoRA，AI精准提炼笔触、色彩与光影，使每一格漫画如同出自同一画师之手。"
       },
       "legendaryStyles": {
-        "title": "10+ 经典风格库",
+        "title": "25 经典传奇风格库",
         "desc": "热血少年、唯美少女、硬核青年、赛博朋克、法式漫画等，一键应用行业成熟美学。"
       },
       "aiWriter": {
         "title": "AI编剧顾问",
-        "desc": "Gemini 2.5 Flash深度生成全剧故事大纲、章节节奏、剧情高潮及逐格分镜台本。"
+        "desc": "本地AI (Ollama Qwen 3.5 / Gemma 4) 或云端深度生成全剧故事大纲、章节节奏、剧情高潮及逐格分镜台本。"
       },
       "consistentCharacters": {
         "title": "角色连贯性保障",
@@ -69,7 +71,7 @@
     },
     "ctaTitle": "准备好讲述你的故事了吗？",
     "ctaSubtitle": "立即创建免费账号，开启你的第一部漫画作品。无需信用卡，项目数量不限。",
-    "ctaButton": "免费创建账号 →",
+    "ctaButton": "免费创建账号",
     "footer": "Manga Editor Pro — 漫画创作者工作室",
     "footerNote": "用 ❤️ 与漫画热忱精心打造 · v2.0.0"
   },
@@ -117,6 +119,7 @@
     "emptyDesc": "创建你的第一个AI漫画项目",
     "noResultsTitle": "未找到匹配作品",
     "noResultsDesc": "尝试更改搜索关键词或筛选条件",
+    "createFirst": "创建首部作品",
     "createFirstProject": "创建首部作品",
     "projectCount": "{{count}} 个项目",
     "inMode": "（{{mode}} 模式）",
@@ -135,25 +138,75 @@
   },
   "newProject": {
     "title": "创建新项目",
-    "back": "← 返回",
+    "back": "返回",
     "howToCreate": "你希望如何打造这部漫画？",
     "subtitle": "为新漫画项目配置基础创作参数",
+    "customModeDesc": "使用 20+ 张图像训练专属 LoRA，或复用已保存的私有画风。",
+    "legendaryModeDesc": "以史上 25 大经典漫画与连环画视觉流派风格进行创作。",
+    "randomModeDesc": "从 25 部画风圣经中随机抽取独特风格，并锁定用于你的冒险作品。",
     "configTitle": "配置新项目",
     "projectName": "作品名称 *",
     "projectNamePlaceholder": "我的史诗漫画",
     "readingFormat": "阅读排版格式",
-    "manga": "🇯🇵 日漫（右开）",
-    "mangaDesc": "从右向左（日本标准单行本）",
-    "western": "🌍 西式（左开）",
-    "westernDesc": "从左向右（网络条漫及欧美漫画）",
+    "manga": "日漫",
+    "mangaDesc": "从右向左",
+    "western": "欧美漫",
+    "westernDesc": "从左向右",
     "legendaryStyle": "经典风格选择 *",
+    "selectStyleHint": "点击一种画风进行选择",
     "customNote": "🎨 创建项目后，上传参考图即可提取专属视觉DNA。",
     "randomNote": "🎲 系统将随机融合美学风格，为你生成前所未有的画风体系！",
     "createBtn": "创建项目",
     "creatingTitle": "正在创建项目...",
     "creatingDesc": "正在准备漫画工作室环境",
     "errorRequiredName": "请输入作品名称",
-    "errorSelectLegendary": "请选择一种经典画风"
+    "errorSelectLegendary": "请选择一种经典画风",
+    "randomRoulette": {
+      "sectionTitle": "随机画风轮盘（25种传奇风格）",
+      "shieldBadge": "神秘画风",
+      "idleTitle": "今天会抽中什么画风？",
+      "idlePrompt": "点击探索你的专属随机画风",
+      "rollBtn": "掷骰子 / 抽取画风",
+      "spinning": "正在抽取画风...",
+      "selectedBadge": "已选画风",
+      "playAgainBtn": "再抽一次",
+      "errorMustRoll": "创建项目前请先掷骰子抽取画风"
+    },
+    "customStyle": {
+      "savedTitle": "已保存的自定义画风",
+      "availableSingular": "个可用",
+      "availablePlural": "个可用",
+      "loading": "正在加载你的自定义画风...",
+      "noPreview": "暂无预览",
+      "datasetImages": "数据集含 {{count}} 张图像",
+      "activeBadge": "已启用",
+      "emptyState": "你还没有注册任何自定义画风。请在下方创建第一个。",
+      "createNewTitle": "创建新自定义画风 / LoRA 数据集",
+      "createNewSubtitle": "使用 20+ 张图像训练专属 LoRA，100% 复刻你的笔触与线条",
+      "guideTitle": "LoRA 与 IP-Adapter 训练质量指南",
+      "guideBullet1Label": "推荐数量：",
+      "guideBullet1Text": "上传 20 至 30 张高分辨率图像（PNG 或 JPEG）。",
+      "guideBullet2Label": "画面绝对干净：",
+      "guideBullet2Text": "避免水印、签名、文字、对话气泡或被裁切的分镜。",
+      "guideBullet3Label": "构图多样性：",
+      "guideBullet3Text": "40% 人物面部特写，30% 中景/全身，30% 背景或场景环境。",
+      "guideBullet4Label": "风格一致性：",
+      "guideBullet4Text": "保持统一的配色、描线与视觉美学，以获得最高还原度。",
+      "styleNameLabel": "自定义画风名称",
+      "styleNamePlaceholder": "例如：原创暗黑奇幻",
+      "datasetLabel": "参考图像（数据集）",
+      "recommendedImages": "张推荐图像",
+      "dropzoneTitle": "将插画拖放到此处或点击选择",
+      "dropzoneSubtitle": "支持 PNG、JPG 或 WEBP 文件（可一次多选）",
+      "filesReady": "已准备 {{count}} 个文件",
+      "clearFiles": "清空文件",
+      "savingBtn": "正在保存并处理数据集...",
+      "saveBtn": "保存自定义画风",
+      "errorRequiredStyleName": "请输入自定义画风名称。",
+      "errorMinImages": "至少需要上传 2 张参考图像（推荐 20 张以上）。",
+      "saveSuccess": "自定义画风“{{name}}”已成功保存。",
+      "saveError": "保存自定义画风时出错。"
+    }
   },
   "projectStudio": {
     "tools": "创作工具",
@@ -517,22 +570,32 @@
   },
   "theme": {
     "toggle": "切换主题",
-    "ghibli": "日间模式 (吉卜力草甸)",
-    "seiya": "夜间模式 (圣斗士星空)",
-    "switchToGhibli": "切换到日间 (吉卜力)",
-    "switchToSeiya": "切换到夜间 (圣斗士)"
+    "atelier": "日间模式 (Atelier)",
+    "ghibli": "日间模式 (Atelier)",
+    "seiya": "夜间模式 (Cosmos)",
+    "switchToAtelier": "切换到日间 (Atelier)",
+    "switchToGhibli": "切换到日间 (Atelier)",
+    "switchToSeiya": "切换到夜间 (Cosmos)"
   },
   "aiEngine": {
     "title": "AI 引擎架构",
+    "modalSubtitle": "选择运行文本和图像 AI 模型的环境。",
+    "modeLabel": "初始 AI 引擎",
+    "changeAnytime": "随时可切换",
     "cloudFree": "免费云端",
     "cloudFreeDesc": "免费云端推理 (Gemini + Pollinations)。无硬件门槛，任何设备随时畅享。",
     "cloudFreeBadge": "☁️ 免费云端",
     "localGpu": "本地 GPU",
-    "localGpuDesc": "基于 Ollama (Qwen 2.5) 与 ComfyUI (IP-Adapter) 的私有推理。需要独立显卡。",
+    "localGpuDesc": "基于 Ollama (Qwen 3.5 / Gemma 4) 与 ComfyUI (IP-Adapter) 的私有推理。需要独立显卡。",
     "localGpuBadge": "🖥️ 本地 GPU",
     "hardwareFree": "零硬件门槛",
     "privateLocal": "100% 本地私密无限制",
     "status": "连接状态",
+    "active": "激活",
+    "serviceDiagnostics": "服务诊断",
+    "check": "检查",
+    "operational": "正常运行",
+    "inactive": "未运行",
     "checking": "正在检测...",
     "online": "正常运行",
     "offline": "离线",
@@ -546,7 +609,8 @@
     "generatingWith": "正在生成：",
     "renderingWith": "正在渲染：",
     "registrationQuestion": "请选择您偏好的漫画生成环境",
-    "recommended": "推荐"
+    "recommended": "推荐",
+    "unlimitedLocal": "完全隐私 · 本地无限制"
   },
   "reader": {
     "title": "交互式漫画阅读器",
@@ -697,6 +761,7 @@
     "scriptWriter": "AI编剧",
     "visualSignature": "视觉签名",
     "characters": "角色",
+    "cover": "封面",
     "panelArtStudio": "分镜插画生成器",
     "pageEditor": "页面编辑器",
     "analytics": "分析与互动",
@@ -731,7 +796,7 @@
     "initialPremiseTitle": "初始构想 / 项目梗概",
     "premisePlaceholder": "描述故事的核心脉络、主角面临的冲突与最终目标... 或采纳上方建议的点子。",
     "savingToDb": "正在保存至数据库...",
-    "synopsisSaved": "✅ 梗概已保存",
+    "synopsisSaved": "梗概已保存",
     "saveSynopsis": "保存梗概",
     "charactersCount": "{{count}} 字",
     "savedPremise": "已保存的项目构想",
@@ -763,6 +828,149 @@
       "Deconstructivo / Misterio": "解构 / 悬疑",
       "Intenso y frenético": "紧张且节奏飞快",
       "Esperanzador y mágico": "充满希望与魔幻"
+    },
+    "generateSynopsisBtn": "使用Gemini生成故事大纲与篇章",
+    "generatingSynopsisBtn": "正在生成大纲与篇章...",
+    "generateChapterScriptBtn": "使用Gemini生成章节分镜脚本",
+    "generatingChapterScriptBtn": "正在生成技术分镜脚本...",
+    "saveChapterScript": "保存章节脚本",
+    "chapterScriptSaved": "✅ 脚本已保存至数据库",
+    "generatingIdea": "AI正在生成创意...",
+    "generateWithGemini": "用Gemini生成",
+    "resetSkeleton": "重置结构",
+    "done": "完成",
+    "edit": "编辑",
+    "rhythm": "节奏:",
+    "addPanel": "添加分镜",
+    "savingBreakdown": "正在将分镜更改保存至数据库...",
+    "pagesPerChapter": "本章页数",
+    "panelsPerAverage": "每页平均分镜数",
+    "activeEngine": "当前引擎:",
+    "chapterNumber": "当前章节",
+    "chapterTitle": "章节标题",
+    "roleProtagonist": "主角",
+    "roleAntagonist": "反派",
+    "roleSupport": "盟友/支援",
+    "roleSecondary": "次要角色"
+  },
+  "legendaryStyles": {
+    "shonen_legendario": {
+      "name": "热血热血少年漫",
+      "subtitle": "武道精神、超越自我与强劲动能"
+    },
+    "fantasia_oscura": {
+      "name": "黑暗奇幻",
+      "subtitle": "密集的钢笔排线、残酷世界与悲壮宿命"
+    },
+    "cyberpunk_209X": {
+      "name": "赛博朋克209X",
+      "subtitle": "外露线缆、单色霓虹与生化义体"
+    },
+    "anime_pastoral": {
+      "name": "自然灵绪",
+      "subtitle": "森林精灵、诗意哀伤与丰茂自然"
+    },
+    "mecha_clasico": {
+      "name": "经典机甲",
+      "subtitle": "硬朗菱角装甲、巨型机甲与战术战争"
+    },
+    "gotico_vampirico": {
+      "name": "哥特吸血鬼",
+      "subtitle": "极致明暗对照、纯黑阴影与优雅诡谲"
+    },
+    "jidaigeki_samurai": {
+      "name": "时代剧武士",
+      "subtitle": "水墨飞白笔触、武士道道义与拔刀决胜"
+    },
+    "shojo_mistico": {
+      "name": "空灵少女漫",
+      "subtitle": "华丽魔法变身、空灵浪漫与闪耀星尘"
+    },
+    "seinen_psicologico": {
+      "name": "青年心理悬疑",
+      "subtitle": "心理博弈、写实构图与冷峻理性"
+    },
+    "cosmos_mitologico": {
+      "name": "神话圣衣宇宙",
+      "subtitle": "圣域神甲、星座命盘与神话史诗"
+    },
+    "belleza_melancolica": {
+      "name": "感伤唯美",
+      "subtitle": "精巧织物褶皱、暮光意境与细腻情愫"
+    },
+    "isekai_fantasia": {
+      "name": "异世界冒险",
+      "subtitle": "冒险者公会、耀眼魔法符文与地下城"
+    },
+    "kodomo_aventura": {
+      "name": "童真大冒险",
+      "subtitle": "萌系伙伴、温情幽默与纯真勇气"
+    },
+    "mortadela_y_salchichon": {
+      "name": "夸张闹剧喜剧",
+      "subtitle": "荒诞变装、爆笑追逐与滑稽肢体剧"
+    },
+    "superperez": {
+      "name": "平凡上班族超人",
+      "subtitle": "写字楼讽刺、笨拙飞行与家常反派"
+    },
+    "el_capitan_rayo": {
+      "name": "中世纪骑士远征",
+      "subtitle": "游侠骑士、坚贞誓约与重洋远航"
+    },
+    "galos_y_druidas": {
+      "name": "高卢风情欧漫",
+      "subtitle": "不屈村落、神奇魔药与篝火野猪宴"
+    },
+    "franco_belga": {
+      "name": "经典明线派（清线风）",
+      "subtitle": "等宽几何轮廓、纪实严谨与通透视觉"
+    },
+    "indie_underground": {
+      "name": "粗砺独立图像小说",
+      "subtitle": "粗犷沾水笔排线、都市存在主义与作者表达"
+    },
+    "hero_vintage_modern": {
+      "name": "变异义警英雄",
+      "subtitle": "强透视张力构图、敏捷身姿与道德困境"
+    },
+    "vigilante_nocturno": {
+      "name": "暗夜罪恶侦探",
+      "subtitle": "雨夜滴水兽、冷彻侦探思维与硬派黑白"
+    },
+    "reloj_del_juicio": {
+      "name": "解构现实主义",
+      "subtitle": "严谨九宫格分镜、地缘危机与倒计时警钟"
+    },
+    "heroe_miltru": {
+      "name": "毁灭性冲击波",
+      "subtitle": "极致干练线条、肉体冲击力与现代戏剧性"
+    },
+    "barabaros": {
+      "name": "蛮荒剑与魔法",
+      "subtitle": "原始暴怒、魁梧肌肉体魄与远古神庙"
+    },
+    "us_vintage": {
+      "name": "黄金时代复古波普",
+      "subtitle": "本戴点网印纹理、美漫复古三原色与波普张力"
     }
+  },
+  "styleSelector": {
+    "all": "全部",
+    "manga": "日漫",
+    "european": "欧漫（欧洲）",
+    "american": "美漫（美国）",
+    "selected": "已选择"
+  },
+  "readingFormat": {
+    "manga": "日漫",
+    "mangaDesc": "从右向左",
+    "western": "欧美漫",
+    "westernDesc": "从左向右",
+    "rightToLeft": "从右向左",
+    "leftToRight": "从左向右"
+  },
+  "common": {
+    "done": "完成"
   }
 }

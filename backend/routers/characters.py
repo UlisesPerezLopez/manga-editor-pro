@@ -2,6 +2,7 @@
 # CRUD completo de personajes para MEP — Manga Editor Pro.
 # Vincula la información narrativa con la generación de retratos de alta fidelidad (FLUX.1 Dev) y Firma Visual.
 
+import os
 import uuid
 import json
 from pathlib import Path
@@ -20,6 +21,12 @@ from models.schemas import (
 )
 from services.text_engine import text_engine
 from utils.dependencies import get_current_user
+from data.style_bibles import (
+    es_estilo_caricatura_o_chibi,
+    detectar_genero_personaje,
+    ADULT_PROPORTIONS_POSITIVE,
+    ADULT_PROPORTIONS_NEGATIVE,
+)
 
 router = APIRouter(tags=["Personajes"])
 
@@ -61,7 +68,8 @@ async def crear_personaje(
     Crea un nuevo personaje en el proyecto.
     Si generar_ficha_ia=True, genera automáticamente la ficha técnica IA.
     """
-    modo_ai = getattr(usuario_actual, "ai_mode", "cloud_free") or "cloud_free"
+    provider_mode = os.getenv("AI_PROVIDER_MODE", "local").lower()
+    modo_ai = "local" if provider_mode == "local" else (getattr(usuario_actual, "ai_mode", "local") or "local")
 
     proyecto = db.query(Proyecto).filter(
         Proyecto.id == proyecto_id,
@@ -75,12 +83,23 @@ async def crear_personaje(
         )
 
     ropa = datos.ropa_tipica or datos.vestimenta
+    desc_fisica_limpia = (datos.descripcion_fisica or "").strip()
+    if desc_fisica_limpia.lower().startswith("diseño narrativo conceptual:") or desc_fisica_limpia.lower().startswith("diseno narrativo conceptual:"):
+        partes_reemplazo = [
+            f"Rol: {datos.rol}" if datos.rol else "",
+            (datos.personalidad or "").strip(),
+            (datos.motivacion or "").strip(),
+            (datos.arco_narrativo or "").strip(),
+        ]
+        alternativa = ". ".join(p for p in partes_reemplazo if p)
+        if alternativa:
+            desc_fisica_limpia = alternativa
     prompt_ia = None
 
-    if datos.generar_ficha_ia and (datos.descripcion_fisica or datos.personalidad):
+    if datos.generar_ficha_ia and (desc_fisica_limpia or datos.personalidad):
         try:
             prompt_ia = await _generar_ficha_tecnica(
-                personaje_data=datos.model_dump(),
+                personaje_data={**datos.model_dump(), "descripcion_fisica": desc_fisica_limpia},
                 nombre_proyecto=proyecto.nombre,
                 system_prompt_estilo=proyecto.system_prompt_maestro,
                 modo=modo_ai
@@ -90,18 +109,12 @@ async def crear_personaje(
             prompt_ia = None
 
     adn = getattr(datos, "adn_visual", None)
-    if not adn:
-        nom_lower = datos.nombre.strip().lower()
-        if "hugo" in nom_lower:
-            adn = "spiky jet-black short hair, dark brown eyes, round face, wearing white t-shirt with pixel design, denim shorts and red-white sneakers"
-        elif "josefa" in nom_lower:
-            adn = "mature Spanish woman, brown hair tied in a high bun, warm brown eyes, wearing floral dress and white apron"
 
     nuevo_personaje = Personaje(
         id_proyecto=proyecto_id,
         nombre=datos.nombre.strip(),
         rol=datos.rol or "protagonista",
-        descripcion_fisica=datos.descripcion_fisica,
+        descripcion_fisica=desc_fisica_limpia or datos.descripcion_fisica,
         ropa_tipica=ropa,
         personalidad=datos.personalidad,
         arco_narrativo=datos.arco_narrativo,
@@ -202,7 +215,8 @@ async def actualizar_personaje(
     """
     Actualiza los datos de la ficha técnica de un personaje.
     """
-    modo_ai = getattr(usuario_actual, "ai_mode", "cloud_free") or "cloud_free"
+    provider_mode = os.getenv("AI_PROVIDER_MODE", "local").lower()
+    modo_ai = "local" if provider_mode == "local" else (getattr(usuario_actual, "ai_mode", "local") or "local")
 
     proyecto = db.query(Proyecto).filter(
         Proyecto.id == proyecto_id,
@@ -328,45 +342,199 @@ async def generar_avatar_personaje(
     aspect_ratio = datos.aspect_ratio if (datos and datos.aspect_ratio) else "1:1"
     ar_dims = {
         "1:1": "1024x1024",
-        "3:4": "768x1024",
-        "2:3": "768x1152",
-        "9:16": "576x1024"
+        "3:4": "832x1216",
+        "2:3": "832x1216",
+        "9:16": "768x1344",
+        "16:9": "1216x832",
+        "4:3": "1152x896"
     }
     size_str = ar_dims.get(aspect_ratio, "1024x1024")
 
-    # 1. Recuperar el estilo_visual del proyecto y extraer sus tokens oficiales
-    from data.style_bibles import get_style_tokens
-    from services.ai_router import asegurar_longitud_prompt, generar_imagen_panel
+    # 1. Limpiar/asegurar estilo del proyecto y recuperar tokens reales (sin contaminación Bruguera en modo propio)
+    import re
+    from data.style_bibles import get_style_tokens, get_style_bible, esta_contaminado_bruguera
+    from services.image_generator import obtener_estilo_de_registro
+    from routers.projects import asegurar_estilo_proyecto
+    import services.ai_router as ai_router
 
-    estilo_visual = getattr(proyecto, "estilo_visual", None) or getattr(proyecto, "estilo_legendario", None) or "mortadela_y_salchichon"
-    for pref in ["legendario_", "aleatorio_"]:
-        estilo_visual = estilo_visual.replace(pref, "")
-    if not estilo_visual:
-        estilo_visual = "mortadela_y_salchichon"
+    asegurar_estilo_proyecto(proyecto, db)
 
-    tokens_estilo = get_style_tokens(estilo_visual)
-
-    # 2. Ensamblar el prompt para FLUX.1 anteponiendo siempre las directrices de la escuela gráfica
-    if datos and datos.prompt_personalizado and len(datos.prompt_personalizado.strip()) > 3:
-        prompt_avatar = f"{tokens_estilo}. Character portrait of {personaje.nombre}: {datos.prompt_personalizado.strip()}, clean comic background."
+    es_modo_propio = (getattr(proyecto, "modo_creacion", "") == "propio")
+    estilo_visual = getattr(proyecto, "estilo_visual", None) or (
+        None if es_modo_propio else getattr(proyecto, "estilo_legendario", None)
+    )
+    if estilo_visual:
+        for pref in ["legendario_", "aleatorio_"]:
+            estilo_visual = estilo_visual.replace(pref, "")
+    if es_modo_propio:
+        if not estilo_visual or estilo_visual == "mortadela_y_salchichon":
+            estilo_visual = "propio"
     else:
-        adn_desc = (personaje.adn_visual or personaje.descripcion_fisica or "").strip()
-        vestimenta = personaje.ropa_tipica or getattr(personaje, 'vestimenta', None)
-        if vestimenta and vestimenta not in adn_desc:
-            adn_desc = f"{adn_desc}, wearing {vestimenta.strip()}" if adn_desc else f"wearing {vestimenta.strip()}"
-        if not adn_desc:
-            adn_desc = "characteristic comic character appearance"
-        prompt_avatar = f"{tokens_estilo}. Character portrait of {personaje.nombre}: {adn_desc}, clean comic background."
+        if not estilo_visual:
+            estilo_visual = "mortadela_y_salchichon"
 
-    prompt_final = asegurar_longitud_prompt(prompt_avatar, limite_max=1800)
+    # Extraer trigger word del registro / biblia para colocarlo primero en CLIP
+    reg_estilo = obtener_estilo_de_registro(estilo_visual) or {}
+    biblia_estilo = get_style_bible(estilo_visual) or {}
+    trigger_word = (reg_estilo.get("trigger_word") or biblia_estilo.get("trigger_word") or "").strip()
+
+    if es_modo_propio:
+        tokens_estilo = get_style_tokens(estilo_visual)
+        sp_limpio = (getattr(proyecto, "style_prompt", None) or "").strip()
+        if sp_limpio and not esta_contaminado_bruguera(sp_limpio):
+            if not tokens_estilo:
+                tokens_estilo = sp_limpio
+            elif sp_limpio.lower() not in tokens_estilo.lower() and tokens_estilo.lower() not in sp_limpio.lower():
+                tokens_estilo = f"{tokens_estilo}, {sp_limpio}"
+    else:
+        tokens_estilo = get_style_tokens(estilo_visual)
+
+    # Separar el trigger_word de los descriptores de técnica artística para no duplicarlo al final
+    tokens_tecnica = (tokens_estilo or "").strip()
+    if trigger_word and tokens_tecnica:
+        partes_tec = [
+            p.strip()
+            for p in tokens_tecnica.split(",")
+            if p.strip() and p.strip().lower() != trigger_word.lower()
+        ]
+        tokens_tecnica = ", ".join(partes_tec)
+
+    # 2. Extraer SOLO la descripción cruda del personaje (ANTES de envolverla en la plantilla inglesa)
+    if datos and datos.prompt_personalizado and len(datos.prompt_personalizado.strip()) > 3:
+        descripcion_cruda = datos.prompt_personalizado.strip()
+        if es_modo_propio and esta_contaminado_bruguera(descripcion_cruda):
+            segmentos = [
+                seg.strip()
+                for seg in descripcion_cruda.split(",")
+                if seg.strip() and not esta_contaminado_bruguera(seg)
+            ]
+            descripcion_cruda = ", ".join(segmentos).strip()
+        # Eliminar restos de sesgo de personaje/estilo obsoleto si llegan desde borradores antiguos de UI
+        seg_limpios = []
+        for seg in descripcion_cruda.split(","):
+            s = seg.strip()
+            s_low = s.lower()
+            if not s:
+                continue
+            if trigger_word and s_low == trigger_word.lower():
+                continue
+            if any(b in s_low for b in ("john buscema conan", "ferocious barbarian warrior", "official character concept art sheet")):
+                continue
+            if tokens_tecnica and s_low in tokens_tecnica.lower() and len(s) > 12:
+                continue
+            seg_limpios.append(s)
+        descripcion_cruda = ", ".join(seg_limpios).strip()
+    else:
+        descripcion_cruda = ""
+
+    if not descripcion_cruda:
+        adn_desc = (personaje.adn_visual or personaje.descripcion_fisica or "").strip()
+        vestimenta = (personaje.ropa_tipica or getattr(personaje, 'vestimenta', None) or "").strip()
+        if vestimenta and vestimenta.lower() not in adn_desc.lower():
+            adn_desc = f"{adn_desc}, {vestimenta}" if adn_desc else vestimenta
+        descripcion_cruda = adn_desc.strip()
+
+    # Guardrail obligatorio: bloquear generación sin descripción física/vestimenta suficiente (< 15 caracteres)
+    if len(descripcion_cruda) < 15:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Completa primero los rasgos físicos o la vestimenta del personaje (mínimo 15 caracteres) antes de generar el retrato."
+        )
+
+    # 3. Traducir ÚNICAMENTE la descripción cruda del personaje antes de envolverla en la plantilla inglesa
+    descripcion_traducida = descripcion_cruda
+    if ai_router.contiene_espanol(descripcion_cruda):
+        traducido = ai_router.optimizar_descripcion_escena_con_llm(
+            texto_escena_es=descripcion_cruda,
+            personajes_info=[personaje.nombre]
+        )
+        if not traducido or ai_router.contiene_espanol(traducido):
+            traducido = ai_router.traducir_escena_asistida(traducido or descripcion_cruda)
+        descripcion_traducida = (traducido or descripcion_cruda).strip()
+
+    # 4. Detección explícita de género (femenino / masculino) y vestimenta/armadura para neutralizar sesgo del LoRA/IP-Adapter
+    texto_analisis = " ".join([
+        personaje.nombre or "",
+        personaje.rol or "",
+        descripcion_cruda or "",
+        descripcion_traducida or "",
+        personaje.adn_visual or "",
+        personaje.descripcion_fisica or "",
+        personaje.ropa_tipica or "",
+        personaje.personalidad or "",
+    ]).lower()
+    genero_detectado = detectar_genero_personaje(personaje, texto_analisis)
+    es_personaje_femenino = (genero_detectado == "female")
+    es_personaje_masculino = (genero_detectado == "male")
+    es_personaje_vestido = bool(re.search(
+        r"\b(armadura|armaduras|armor|armored|armour|capa|capas|cloak|cape|túnica|tunica|robe|robes|"
+        r"camisa|shirt|traje|suit|sombras|sombra|shadows|shadow|silueta|silhouette|"
+        r"cubierto|cubierta|covered|vestido|chaqueta|jacket|abrigo|coat|coraza|capucha|hood)\b",
+        texto_analisis,
+        flags=re.IGNORECASE,
+    ))
+    estilo_efectivo_avatar = proyecto.estilo_visual or estilo_visual
+    aplicar_proporciones_adultas = not es_estilo_caricatura_o_chibi(estilo_efectivo_avatar)
+
+    # 5. Orden óptimo SDXL CLIP:
+    #    [trigger_word] -> [1girl/1boy guardrail] -> [solo character portrait of Nombre, descripción] -> [adult proportions] -> [style_tokens técnica]
+    bloques_prompt = []
+    if trigger_word:
+        bloques_prompt.append(trigger_word)
+
+    if es_personaje_femenino:
+        bloques_prompt.append("1girl, solo female character")
+    elif es_personaje_masculino:
+        bloques_prompt.append("1boy, solo male character")
+
+    desc_low = descripcion_traducida.lower()
+    if f"portrait of {personaje.nombre.lower()}" in desc_low or desc_low.startswith("solo character portrait"):
+        bloques_prompt.append(descripcion_traducida)
+    else:
+        bloques_prompt.append(f"solo character portrait of {personaje.nombre}, {descripcion_traducida}")
+
+    if aplicar_proporciones_adultas:
+        bloques_prompt.append(ADULT_PROPORTIONS_POSITIVE)
+
+    if tokens_tecnica and tokens_tecnica.lower() not in desc_low:
+        bloques_prompt.append(tokens_tecnica)
+
+    prompt_avatar = ", ".join(b.strip(" ,") for b in bloques_prompt if b and b.strip(" ,"))
+    prompt_final = ai_router.asegurar_longitud_prompt(prompt_avatar, limite_max=1800)
+
+    bloques_neg = []
+    if es_personaje_femenino:
+        bloques_neg.append("masculine, bearded man, bare chest")
+    elif es_personaje_masculino:
+        bloques_neg.append("female, woman, girl, feminine face, breasts, long feminine hair")
+    if es_personaje_vestido:
+        bloques_neg.append("shirtless, bare chest, topless, loincloth, muscular barbarian")
+    if aplicar_proporciones_adultas:
+        bloques_neg.append(ADULT_PROPORTIONS_NEGATIVE)
+    prompt_negativo_avatar = ", ".join(bloques_neg) if bloques_neg else None
+
+    # En estilo barabaros con armadura/túnica/vestimenta, reducir fuerza del LoRA a 0.70 para respetar la ropa
+    lora_strength_override = 0.70 if (estilo_visual == "barabaros" and es_personaje_vestido) else None
 
     print("\n" + "="*70)
-    print(f">>> [FLUX.1 AVATAR INFERENCE] PROMPT FINAL COMPILADO ({len(prompt_final)} chars):")
+    print(f">>> [SDXL/COMFYUI AVATAR INFERENCE] PROMPT FINAL COMPILADO ({len(prompt_final)} chars):")
     print(prompt_final)
-    print(f">>> ESTILO ACTIVO: {estilo_visual} | PERSONAJE: {personaje.nombre}")
+    print(f">>> ESTILO ACTIVO: {estilo_visual} | PERSONAJE: {personaje.nombre} | FEMENINO: {es_personaje_femenino} | MASCULINO: {es_personaje_masculino} | VESTIDO: {es_personaje_vestido} | LORA_OVERRIDE: {lora_strength_override}")
+    if prompt_negativo_avatar:
+        print(f">>> NEGATIVO EXTRA: {prompt_negativo_avatar}")
     print("="*70 + "\n")
 
-    res_raw = generar_imagen_panel(prompt=prompt_final, size=size_str, proyecto_id=proyecto_id)
+    res_raw = ai_router.generar_imagen_panel(
+        prompt=prompt_final,
+        size=size_str,
+        proyecto_id=proyecto_id,
+        proyecto=proyecto,
+        workflow_hint="facedetailer",
+        estilo_id=proyecto.estilo_visual or estilo_visual,
+        subdirectorio="personajes",
+        prompt_negativo=prompt_negativo_avatar,
+        lora_strength_override=lora_strength_override,
+    )
 
     PERSONAJES_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     nombre_archivo = f"{proyecto_id}_{personaje_id}_{uuid.uuid4().hex[:8]}.png"
@@ -588,18 +756,48 @@ Responde ÚNICAMENTE un JSON con este formato exacto:
     for cand in candidatos:
         if not isinstance(cand, dict):
             continue
-        nom = cand.get("nombre", "").strip()
+        nom = (cand.get("nombre") or "").strip()
         if not nom or nom.lower() in personajes_existentes:
             continue
+
+        def _es_placeholder_conceptual(txt: Optional[str]) -> bool:
+            if not txt or not isinstance(txt, str):
+                return True
+            t = txt.strip().lower()
+            return not t or t.startswith("diseño narrativo conceptual:") or t.startswith("diseno narrativo conceptual:")
+
+        rol_cand = (cand.get("rol") or "secundario").strip()
+        personalidad_cand = (cand.get("personalidad") or "").strip()
+        motivacion_cand = (cand.get("motivacion") or cand.get("arco") or cand.get("arco_narrativo") or "").strip()
+        ropa_cand = (cand.get("ropa_tipica") or cand.get("vestimenta") or cand.get("atuendo") or cand.get("ropa") or "").strip()
+
+        desc_candidatas = [
+            cand.get("descripcion_fisica"),
+            cand.get("descripcion"),
+            cand.get("apariencia"),
+            cand.get("aspecto"),
+            cand.get("rasgos"),
+            cand.get("perfil"),
+        ]
+        desc_final = next((d.strip() for d in desc_candidatas if not _es_placeholder_conceptual(d)), "")
+        if not desc_final:
+            partes_ctx = []
+            if rol_cand:
+                partes_ctx.append(f"Rol: {rol_cand}")
+            if personalidad_cand:
+                partes_ctx.append(personalidad_cand)
+            if motivacion_cand:
+                partes_ctx.append(motivacion_cand)
+            desc_final = ". ".join(partes_ctx)
 
         nuevo = Personaje(
             id_proyecto=proyecto_id,
             nombre=nom,
-            rol=cand.get("rol", "secundario"),
-            descripcion_fisica=cand.get("descripcion_fisica") or cand.get("descripcion") or "",
-            ropa_tipica=cand.get("ropa_tipica") or cand.get("vestimenta") or "",
-            personalidad=cand.get("personalidad") or "",
-            motivacion=cand.get("motivacion") or cand.get("arco") or "",
+            rol=rol_cand,
+            descripcion_fisica=desc_final,
+            ropa_tipica=ropa_cand,
+            personalidad=personalidad_cand,
+            motivacion=motivacion_cand,
             prompt_visual=cand.get("prompt_visual") or None
         )
         db.add(nuevo)
@@ -819,7 +1017,8 @@ async def regenerar_ficha_tecnica(
     Endpoint dedicado para regenerar solo la Ficha Técnica IA
     sin modificar otros datos del personaje.
     """
-    modo_ai = getattr(usuario_actual, "ai_mode", "cloud_free") or "cloud_free"
+    provider_mode = os.getenv("AI_PROVIDER_MODE", "local").lower()
+    modo_ai = "local" if provider_mode == "local" else (getattr(usuario_actual, "ai_mode", "local") or "local")
 
     proyecto = db.query(Proyecto).filter(
         Proyecto.id == proyecto_id,

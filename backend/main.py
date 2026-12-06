@@ -107,20 +107,35 @@ from collections import defaultdict
 import time
 
 peticiones_por_ip: dict = defaultdict(list)
-LIMITE_PETICIONES = 200    # peticiones permitidas
-VENTANA_SEGUNDOS  = 60     # por minuto
+LIMITE_PETICIONES = 200          # peticiones permitidas/min en remoto/producción
+LIMITE_PETICIONES_LOCAL = 600    # límite amplio para mutaciones en entorno local
+VENTANA_SEGUNDOS  = 60           # por minuto
+HOSTS_LOCALES = {"127.0.0.1", "::1", "localhost", "testclient"}
 
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next):
     """
-    Rate limiting básico por IP para prevenir abuso.
-    200 peticiones/minuto por IP.
+    Rate limiting HTTP por IP para prevenir abuso en despliegues remotos.
+    - Excluye siempre preflights CORS (OPTIONS) y rutas estáticas.
+    - En entorno local (127.0.0.1 / ::1 / localhost), exime lecturas GET
+      y aplica un límite holgado de 600/min a escrituras para evitar falsos 429.
     """
-    # Excluir rutas de archivos estáticos
-    if request.url.path.startswith("/uploads"):
+    # 1. Excluir siempre preflights CORS (OPTIONS) y archivos estáticos
+    if (
+        request.method == "OPTIONS"
+        or request.url.path.startswith("/uploads")
+        or request.url.path.startswith("/assets")
+    ):
         return await call_next(request)
 
     ip = request.client.host if request.client else "unknown"
+    es_local = ip in HOSTS_LOCALES
+
+    # 2. En entorno local, las lecturas GET quedan exentas del rate limit
+    if es_local and request.method == "GET":
+        return await call_next(request)
+
+    limite_activo = LIMITE_PETICIONES_LOCAL if es_local else LIMITE_PETICIONES
     ahora = time.time()
 
     # Limpiar peticiones antiguas
@@ -129,12 +144,12 @@ async def rate_limit_middleware(request: Request, call_next):
         if ahora - t < VENTANA_SEGUNDOS
     ]
 
-    if len(peticiones_por_ip[ip]) >= LIMITE_PETICIONES:
+    if len(peticiones_por_ip[ip]) >= limite_activo:
         return JSONResponse(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             content={
                 "detail": f"Demasiadas peticiones. "
-                          f"Límite: {LIMITE_PETICIONES}/min. "
+                          f"Límite: {limite_activo}/min. "
                           f"Inténtalo en {VENTANA_SEGUNDOS}s."
             }
         )

@@ -14,7 +14,7 @@ export default {
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
   ],
-  darkMode: ['class', '[data-theme="seiya"]'],
+  darkMode: ['selector', ':is(.dark, [data-theme="cosmos"], [data-theme="seiya"])'],
   theme: {
     extend: {
       colors: {

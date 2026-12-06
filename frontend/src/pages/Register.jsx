@@ -1,26 +1,19 @@
 // Register.jsx
 // Página de registro de nuevo usuario con diseño MEP, fondos dinámicos, selector de idioma, tema y selector inicial de motor de IA.
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import useAuthStore from '../store/authStore'
 import useAiStore from '../store/aiStore'
-import useThemeStore, { TEMAS } from '../store/themeStore'
 import LanguageSelector from '../components/common/LanguageSelector'
 import ThemeToggle from '../components/common/ThemeToggle'
-
-// Carga dinámica de Vite: obtiene todos los PNG que coincidan con el patrón
-const modulosFondos = import.meta.glob('../assets/fondo_login_*.png', { eager: true, query: '?url', import: 'default' })
-const fondosDisponibles = Object.values(modulosFondos)
 
 export default function Register() {
   const navigate = useNavigate()
   const { t } = useTranslation()
-  const { register, cargando, error, limpiarError } = useAuthStore()
+  const { register, login, cargando, error, limpiarError } = useAuthStore()
   const { setAiMode } = useAiStore()
-  const { tema } = useThemeStore()
-  const esGhibli = tema === TEMAS.GHIBLI
 
   const [form, setForm] = useState({
     username: '',
@@ -30,17 +23,6 @@ export default function Register() {
   })
   const [preferenciaIA, setPreferenciaIA] = useState('cloud_free')
   const [exito, setExito] = useState(false)
-
-  // Estado para el fondo dinámico
-  const [fondoAleatorio, setFondoAleatorio] = useState('')
-
-  // Seleccionar fondo aleatorio al montar el componente
-  useEffect(() => {
-    if (fondosDisponibles.length > 0) {
-      const indice = Math.floor(Math.random() * fondosDisponibles.length)
-      setFondoAleatorio(fondosDisponibles[indice])
-    }
-  }, [])
 
   const handleChange = (e) => {
     setForm(prev => ({ ...prev, [e.target.name]: e.target.value }))
@@ -57,24 +39,28 @@ export default function Register() {
     )
     if (resultado.exito) {
       setExito(true)
-      setTimeout(() => navigate('/login'), 2000)
+      let pendingMode = null
+      try {
+        pendingMode = sessionStorage.getItem('mep_pending_mode')
+      } catch {}
+
+      if (pendingMode && ['propio', 'legendario', 'aleatorio'].includes(pendingMode)) {
+        // Autologin tras registro para redirigir directo al modo elegido en la Landing
+        const loginRes = await login(form.email, form.password, false)
+        if (loginRes?.exito) {
+          try {
+            sessionStorage.removeItem('mep_pending_mode')
+          } catch {}
+          navigate(`/new-project?mode=${pendingMode}`)
+          return
+        }
+      }
+      setTimeout(() => navigate('/login'), 1500)
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden transition-colors duration-300">
-      {/* Fondo de imagen dinámica rotativa estática, clara y visible */}
-      {fondoAleatorio && (
-        <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
-          <img
-            src={fondoAleatorio}
-            alt="Manga Art Background"
-            className="w-full h-full object-cover scale-105 transition-all duration-700"
-          />
-          {/* Overlay temático para realce sin sobreexposición ni lavado */}
-          <div className={`absolute inset-0 ${esGhibli ? 'bg-black/20' : 'bg-black/40 backdrop-blur-[0.5px]'}`} />
-        </div>
-      )}
+    <div className="h-[100dvh] min-h-[680px] flex items-center justify-center p-4 relative z-10 overflow-x-clip overflow-y-auto transition-colors duration-300">
 
       {/* Selector de idioma y tema en esquina superior derecha */}
       <div className="absolute top-4 right-4 z-30 flex items-center gap-2">
@@ -83,36 +69,32 @@ export default function Register() {
       </div>
 
       {/* Contenedor del formulario */}
-      <div className="w-full max-w-md relative z-10 py-6">
+      <div className="w-full max-w-md relative z-10 py-2">
 
         {/* Logo y título estilo Manga Speech Box */}
         <div className="text-center mb-6">
           <Link to="/" className="inline-block group cursor-pointer select-none">
             <div
-              className={`px-6 py-4 rounded-2xl border-2 border-black transition-all duration-300 inline-block ${
-                esGhibli
-                  ? 'bg-white shadow-[4px_4px_0px_0px_rgba(5,150,105,0.9)]'
-                  : 'bg-[#0B0F19] shadow-[4px_4px_0px_0px_rgba(245,158,11,0.9)]'
-              }`}
+              className="mep-card px-6 py-4 transition-all duration-300 inline-block shadow-lg"
+              style={{
+                boxShadow: '4px 4px 0px 0px color-mix(in srgb, var(--mep-accent) 70%, transparent)',
+              }}
             >
               <h1
-                className={`font-manga text-4xl sm:text-5xl leading-none mb-1 group-hover:scale-105 transition-transform ${
-                  esGhibli ? 'text-emerald-700' : 'text-amber-500'
-                }`}
+                className="font-manga text-4xl sm:text-5xl leading-none mb-1 group-hover:scale-105 transition-transform"
+                style={{ color: 'var(--mep-accent)' }}
               >
                 MEP
               </h1>
               <p
-                className={`font-titulo text-base sm:text-lg font-black tracking-widest uppercase ${
-                  esGhibli ? 'text-slate-900' : 'text-white'
-                }`}
+                className="font-titulo text-base sm:text-lg font-black tracking-widest uppercase"
+                style={{ color: 'var(--mep-text)' }}
               >
                 Manga Editor Pro
               </p>
               <p
-                className={`text-xs mt-0.5 font-medium ${
-                  esGhibli ? 'text-slate-700' : 'text-slate-300'
-                }`}
+                className="text-xs mt-0.5 font-medium"
+                style={{ color: 'var(--mep-text-muted)' }}
               >
                 {t('brand.tagline')}
               </p>
@@ -122,11 +104,10 @@ export default function Register() {
 
         {/* Card de registro con Glassmorphism refinado */}
         <div
-          className={`backdrop-blur-md rounded-2xl p-7 shadow-2xl transition-all duration-300 border ${
-            esGhibli
-              ? 'bg-[#FFFFFF]/85 border-[#D2DEC9] shadow-emerald-950/5'
-              : 'bg-slate-900/80 border-slate-700/80 shadow-black/50'
-          }`}
+          className="mep-card backdrop-blur-md p-7 shadow-2xl transition-all duration-300"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--mep-surface) 92%, transparent)',
+          }}
         >
           <h2 className="font-titulo text-2xl text-rdc-text mb-5 font-bold tracking-wide">
             {t('auth.registerTitle')}
@@ -256,14 +237,14 @@ export default function Register() {
                   onClick={() => setPreferenciaIA('local')}
                   className={`p-2.5 rounded-xl border text-left transition-all duration-200 cursor-pointer ${
                     preferenciaIA === 'local'
-                      ? 'border-purple-500 bg-purple-500/15 shadow-sm'
-                      : 'border-rdc-border bg-rdc-card/50 hover:border-purple-500/40 opacity-70'
+                      ? 'border-[var(--mep-accent)] bg-[var(--mep-ai-bg)] shadow-sm'
+                      : 'border-[var(--mep-border)] bg-[var(--mep-bg)] hover:border-[var(--mep-accent)] opacity-75'
                   }`}
                 >
-                  <div className="flex items-center gap-1.5 font-titulo font-bold text-xs text-rdc-text">
+                  <div className="flex items-center gap-1.5 font-titulo font-bold text-xs text-[var(--mep-text)]">
                     <span>🖥️</span> {t('aiEngine.localGpu')}
                   </div>
-                  <div className="text-[10px] text-purple-600 dark:text-purple-400 mt-0.5 font-titulo">
+                  <div className="text-[10px] text-[var(--mep-accent)] mt-0.5 font-titulo">
                     Ollama + ComfyUI
                   </div>
                 </button>

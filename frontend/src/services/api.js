@@ -60,20 +60,34 @@ export const projectsAPI = {
   crear: (datos) => {
     const modo = datos.modo_creacion || datos.creation_mode || 'propio'
     const formato = datos.formato_lectura || datos.reading_format || 'manga'
-    const estilo = modo === 'legendario' ? (datos.estilo_legendario || null) : null
+    const estiloVisual = datos.estilo_visual || null
+    const estiloLegendario =
+      modo === 'legendario'
+        ? (datos.estilo_legendario || estiloVisual || null)
+        : modo === 'aleatorio'
+          ? (datos.estilo_legendario || (estiloVisual ? `aleatorio_${estiloVisual}` : null))
+          : null
     const payload = {
       nombre: (datos.nombre || '').trim(),
       modo_creacion: modo,
       formato_lectura: formato,
-      estilo_legendario: estilo,
+      estilo_legendario: estiloLegendario,
+      estilo_visual: estiloVisual,
     }
     return api.post('/projects', payload)
   },
   obtener: (id) => api.get(`/projects/${id}`),
   actualizar: (id, datos) => api.patch(`/projects/${id}`, datos),
   eliminar: (id) => api.delete(`/projects/${id}`),
-  actualizarPortada: (id, portadaUrl) => api.patch(`/projects/${id}/portada`, { portada_url: portadaUrl }),
+  actualizarPortada: (id, portadaUrl, extras = {}) =>
+    api.patch(`/projects/${id}/portada`, { portada_url: portadaUrl, ...extras }),
+  obtenerPortadaMeta: (id) => api.get(`/projects/${id}/portada-meta`),
   estilosLegendarios: () => api.get('/projects/estilos-legendarios'),
+  estilosPropios: () => api.get('/projects/estilos-propios'),
+  crearEstiloPropio: (formData) =>
+    api.post('/projects/estilos-propios', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
   obtenerAnalytics: (id) => api.get(`/projects/analytics/${id}`),
 
   // Firma Visual & Portadas
@@ -86,14 +100,17 @@ export const projectsAPI = {
   actualizarFirmaVisual: (id, datos) => api.patch(`/projects/${id}/firma-visual`, datos),
   sortearEstiloAleatorio: (id) => api.post(`/projects/${id}/firma-visual/sortear-aleatorio`),
   eliminarReferenciasFirma: (id) => api.delete(`/projects/${id}/firma-visual/referencias`),
-  generarPortada: (id, datos) => api.post(`/projects/${id}/generar-portada`, datos),
+  generarPortada: (id, datos) => api.post(`/projects/${id}/generar-portada`, datos, { timeout: 330000 }),
+  obtenerPoses: () => api.get('/projects/poses'),
   obtenerDetalleEstilo: (styleId) => api.get(`/projects/styles/${styleId}`),
   borrarImagenVineta: (id, cap, pag, vin) => api.delete(`/projects/${id}/vinetas/${cap}/${pag}/${vin}/imagen`),
   purgarImagenesCapitulo: (id, cap) => api.post(`/projects/${id}/vinetas/${cap}/purgar-imagenes`),
+  distillCoverPrompt: (id) => api.post(`/projects/${id}/distill-cover-prompt`),
 }
 
 // ─── GENERACIÓN IA ────────────────────────────────────────────────────────
 export const generateAPI = {
+  generarFlashIdea: (datos) => api.post('/generate/flash-idea', datos),
   generarSinopsis: (datos) => api.post('/generate/sinopsis', datos),
   generarCapitulo: (datos) => api.post('/generate/capitulo', datos),
   generarDescripcionVineta: (datos) => api.post('/generate/descripcion-vineta', datos),
@@ -158,7 +175,7 @@ export const charactersAPI = {
     api.delete(`/characters/${idProyecto}/${idPersonaje}`),
 
   generarAvatar: (idProyecto, idPersonaje, datos = {}) =>
-    api.post(`/characters/${idProyecto}/${idPersonaje}/generar-avatar`, datos),
+    api.post(`/characters/${idProyecto}/${idPersonaje}/generar-avatar`, datos, { timeout: 240000 }),
 
   importarDelGuion: (idProyecto, datos = {}) =>
     api.post(`/characters/${idProyecto}/importar-del-guion`, datos),
@@ -177,13 +194,25 @@ export const charactersAPI = {
 // ─── GENERADOR DE VIÑETAS (PANEL ART STUDIO API) ──────────────────────────
 export const vinetasAPI = {
   generarImagen: (idProyecto, datos) =>
-    api.post(`/projects/${idProyecto}/vinetas/generar-imagen`, datos),
+    api.post(`/projects/${idProyecto}/vinetas/generar-imagen`, datos, { timeout: 240000 }),
+
+  generarImagenPanel: (idProyecto, datos) =>
+    api.post(`/projects/${idProyecto}/vinetas/generar-imagen`, datos, { timeout: 240000 }),
+
+  obtenerPoses: () =>
+    api.get('/projects/poses'),
 
   guardarVineta: (idProyecto, datos) =>
     api.patch(`/projects/${idProyecto}/vinetas/guardar`, datos),
 
   listarVinetas: (idProyecto) =>
     api.get(`/projects/${idProyecto}/vinetas`),
+
+  crearPaginaManual: (idProyecto, idCapitulo) =>
+    api.post(`/projects/${idProyecto}/capitulos/${idCapitulo}/paginas`),
+
+  crearVinetaManual: (idProyecto, idPagina) =>
+    api.post(`/projects/${idProyecto}/paginas/${idPagina}/vinetas`),
 
   borrarImagenVineta: (id, cap, pag, vin) =>
     api.delete(`/projects/${id}/vinetas/${cap}/${pag}/${vin}/imagen`),
@@ -210,7 +239,7 @@ export const purgarImagenesCapitulo = (id, cap) =>
 // ─── GENERACIÓN DE IMÁGENES ──────────────────────────────────────────────
 export const imageAPI = {
   generarImagenVineta: (datos) =>
-    api.post('/generate/imagen-vineta', datos),
+    api.post('/generate/imagen-vineta', datos, { timeout: 240000 }),
 
   estadoProveedores: () =>
     api.get('/generate/estado-proveedores'),

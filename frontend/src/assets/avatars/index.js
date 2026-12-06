@@ -35,6 +35,17 @@ export const MANGA_ROLES = {
   extra: rolSecundarioExtra,
 }
 
+export const HD_USER_AVATARS = Array.from({ length: 16 }, (_, idx) => {
+  const num = String(idx + 1).padStart(2, '0')
+  return {
+    id: `avatar_${num}`,
+    nombre: `Avatar HD ${num}`,
+    src: `/assets/avatars/avatar_${num}.jpg`,
+  }
+})
+
+export const DEFAULT_USER_AVATAR = HD_USER_AVATARS[0].src
+
 export const MANGA_AVATARS = {
   espadachin_shonen: espadachinShonen,
   espadachin_shonen2: espadachinShonen2,
@@ -97,6 +108,8 @@ export function getDefaultAvatar(role) {
 export default {
   MANGA_ROLES,
   MANGA_AVATARS,
+  HD_USER_AVATARS,
+  DEFAULT_USER_AVATAR,
   getRoleBadge,
   getDefaultAvatar,
 }

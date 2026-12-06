@@ -26,6 +26,17 @@ from datetime import timedelta
 router = APIRouter(prefix="/auth", tags=["Autenticación"])
 security = HTTPBearer()
 
+AVATARES_HD_PREDEFINIDOS = [
+    {"id": f"avatar_{i:02d}", "nombre": f"Avatar HD {i:02d}", "url": f"/assets/avatars/avatar_{i:02d}.jpg"}
+    for i in range(1, 17)
+]
+
+
+@router.get("/avatars")
+async def listar_avatares_predefinidos():
+    """Devuelve el catálogo oficial de 16 avatares ilustrados HD."""
+    return {"avatares": AVATARES_HD_PREDEFINIDOS, "total": len(AVATARES_HD_PREDEFINIDOS)}
+
 
 @router.post("/register", response_model=MensajeRespuesta,
              status_code=status.HTTP_201_CREATED)
@@ -184,7 +195,7 @@ async def obtener_modo_ai(
     usuario = db.query(Usuario).filter(Usuario.email == email).first()
     if not usuario:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
-    return {"ai_mode": usuario.ai_mode or "cloud_free"}
+    return {"ai_mode": usuario.ai_mode or "local"}
 
 
 @router.patch("/ai-mode", response_model=UsuarioRespuesta)

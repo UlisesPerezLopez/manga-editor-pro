@@ -4,14 +4,20 @@
 // - Modo Ghibli: Canvas HTML5 procedural con hojas verdes asimétricas poligonales y pétalos de cerezo (sakura) en caída zigzagueante y brisa suave.
 
 import { useEffect, useRef } from 'react'
-import useThemeStore, { TEMAS } from '../../store/themeStore'
+import { useLocation } from 'react-router-dom'
+import { useTheme } from '../../context/ThemeContext'
+
+const RUTAS_CON_SLIDESHOW = ['/', '/login', '/register', '/new-project', '/nuevo-proyecto']
 
 export default function ThemeBackgroundAnimation() {
-  const { tema } = useThemeStore()
-  const esGhibli = tema === TEMAS.GHIBLI
+  const location = useLocation()
+  const { isDark } = useTheme()
+  const esAtelier = !isDark
   const canvasRef = useRef(null)
+  const desactivadoEnRuta = RUTAS_CON_SLIDESHOW.includes(location.pathname)
 
   useEffect(() => {
+    if (desactivadoEnRuta) return
     const canvas = canvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')
@@ -31,63 +37,63 @@ export default function ThemeBackgroundAnimation() {
     let t = 0
 
     // ─────────────────────────────────────────────────────────────────────────
-    // CONFIGURACIÓN MODO GHIBLI (HOJAS POLIGONALES Y PÉTALOS DE SAKURA)
+    // CONFIGURACIÓN MODO GHIBLI (15 ELEMENTOS: 9 PÉTALOS + 6 HOJAS PEQUEÑAS)
     // ─────────────────────────────────────────────────────────────────────────
-    const numHojas = 28
-    const numPetalos = 36
+    const numHojas = 6
+    const numPetalos = 9
 
-    // Paletas de color Ghibli
+    // Paletas de color Ghibli (opacidad equilibrada 0.28-0.35: presencia sutil sin distraer)
     const coloresHojas = [
-      'rgba(56, 142, 60, 0.75)',   // Verde bosque
-      'rgba(76, 175, 80, 0.70)',   // Verde hoja viva
-      'rgba(129, 199, 132, 0.65)', // Verde claro / menta
-      'rgba(104, 159, 56, 0.70)',  // Verde oliva suave
-      'rgba(139, 195, 74, 0.65)',  // Verde lima suave
+      'rgba(56, 142, 60, 0.34)',   // Verde bosque
+      'rgba(76, 175, 80, 0.31)',   // Verde hoja viva
+      'rgba(129, 199, 132, 0.28)', // Verde claro / menta
+      'rgba(104, 159, 56, 0.32)',  // Verde oliva suave
+      'rgba(139, 195, 74, 0.29)',  // Verde lima suave
     ]
     const coloresVenas = [
-      'rgba(30, 90, 35, 0.5)',
-      'rgba(46, 125, 50, 0.5)',
-      'rgba(76, 140, 70, 0.45)',
+      'rgba(30, 90, 35, 0.26)',
+      'rgba(46, 125, 50, 0.24)',
+      'rgba(76, 140, 70, 0.24)',
     ]
     const coloresPetalos = [
-      'rgba(255, 182, 193, 0.75)', // Rosa claro
-      'rgba(255, 192, 203, 0.70)', // Rosa sakura clásico
-      'rgba(248, 187, 208, 0.80)', // Rosa pastel
-      'rgba(244, 143, 177, 0.70)', // Rosa vibrante
-      'rgba(252, 228, 236, 0.85)', // Blanco rosado suave
+      'rgba(255, 182, 193, 0.33)', // Rosa claro
+      'rgba(255, 192, 203, 0.30)', // Rosa sakura clásico
+      'rgba(248, 187, 208, 0.34)', // Rosa pastel
+      'rgba(244, 143, 177, 0.30)', // Rosa vibrante
+      'rgba(252, 228, 236, 0.35)', // Blanco rosado suave
     ]
 
-    // Generador de partículas de hoja verde
+    // Generador de partículas de hoja verde pequeña (velocidad ~35%)
     const crearHoja = (startY = null) => ({
       tipo: 'hoja',
       x: Math.random() * (width + 100) - 50,
       y: startY !== null ? startY : Math.random() * (height + 100) - 50,
-      size: Math.random() * 8 + 8, // 8px a 16px
+      size: Math.random() * 4.5 + 5.5, // 5.5px a 10px (hojas pequeñas)
       color: coloresHojas[Math.floor(Math.random() * coloresHojas.length)],
       veinColor: coloresVenas[Math.floor(Math.random() * coloresVenas.length)],
-      vy: Math.random() * 1.0 + 0.8, // Velocidad de caída
-      vx: Math.random() * 0.6 + 0.2, // Deriva por el viento hacia la derecha
-      swaySpeed: Math.random() * 0.02 + 0.015,
-      swayAmp: Math.random() * 1.6 + 0.8,
-      flipSpeed: Math.random() * 0.03 + 0.02,
-      rotSpeed: (Math.random() - 0.5) * 0.03,
+      vy: (Math.random() * 1.0 + 0.8) * 0.35, // Caída muy lenta (~35%)
+      vx: (Math.random() * 0.6 + 0.2) * 0.35,
+      swaySpeed: (Math.random() * 0.02 + 0.015) * 0.35,
+      swayAmp: (Math.random() * 1.2 + 0.6) * 0.45,
+      flipSpeed: (Math.random() * 0.03 + 0.02) * 0.35,
+      rotSpeed: (Math.random() - 0.5) * 0.012,
       angle: Math.random() * Math.PI * 2,
       phase: Math.random() * Math.PI * 2,
     })
 
-    // Generador de partículas de pétalo sakura (caída más lenta y zigzagueante)
+    // Generador de partículas de pétalo sakura (caída muy lenta y sutil, ~35%)
     const crearPetalo = (startY = null) => ({
       tipo: 'petalo',
       x: Math.random() * (width + 100) - 50,
       y: startY !== null ? startY : Math.random() * (height + 100) - 50,
-      size: Math.random() * 6 + 6, // 6px a 12px
+      size: Math.random() * 5 + 6, // 6px a 11px
       color: coloresPetalos[Math.floor(Math.random() * coloresPetalos.length)],
-      vy: Math.random() * 0.6 + 0.4, // Caída más lenta y ligera
-      vx: Math.random() * 0.4 + 0.1,
-      swaySpeed: Math.random() * 0.035 + 0.025, // Zigzag más pronunciado
-      swayAmp: Math.random() * 2.2 + 1.2,
-      flipSpeed: Math.random() * 0.04 + 0.02,
-      rotSpeed: (Math.random() - 0.5) * 0.025,
+      vy: (Math.random() * 0.6 + 0.4) * 0.35,
+      vx: (Math.random() * 0.4 + 0.1) * 0.35,
+      swaySpeed: (Math.random() * 0.035 + 0.025) * 0.35,
+      swayAmp: (Math.random() * 1.6 + 0.8) * 0.45,
+      flipSpeed: (Math.random() * 0.04 + 0.02) * 0.35,
+      rotSpeed: (Math.random() - 0.5) * 0.01,
       angle: Math.random() * Math.PI * 2,
       phase: Math.random() * Math.PI * 2,
     })
@@ -188,8 +194,8 @@ export default function ThemeBackgroundAnimation() {
       t += 0.02
       ctx.clearRect(0, 0, width, height)
 
-      if (esGhibli) {
-        // ── RENDER MODO GHIBLI: Hojas poligonales y pétalos ──
+      if (esAtelier) {
+        // ── RENDER MODO ATELIER: Hojas poligonales y pétalos ──
         particulasGhibli.forEach((p) => {
           // Movimiento orgánico con viento y zigzag
           p.y += p.vy
@@ -343,7 +349,9 @@ export default function ThemeBackgroundAnimation() {
       cancelAnimationFrame(animationFrameId)
       window.removeEventListener('resize', handleResize)
     }
-  }, [esGhibli])
+  }, [esAtelier, desactivadoEnRuta])
+
+  if (desactivadoEnRuta) return null
 
   return (
     <div className="fixed inset-0 pointer-events-none overflow-hidden z-0 select-none">

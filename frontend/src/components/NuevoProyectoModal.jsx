@@ -6,7 +6,7 @@ import React, { useState } from 'react'
 import { X, Sparkles, AlertTriangle } from 'lucide-react'
 import { projectsAPI } from '../services/api'
 import useProjectStore from '../store/projectStore'
-import useThemeStore, { TEMAS } from '../store/themeStore'
+import { useTheme } from '../context/ThemeContext'
 import StyleSelectorGrid from './common/StyleSelectorGrid'
 import ReadingFormatSelector from './common/ReadingFormatSelector'
 
@@ -19,8 +19,8 @@ const ESTILOS_CANONICOS = [
 ]
 
 export default function NuevoProyectoModal({ isOpen, onClose, onCreado }) {
-  const { tema } = useThemeStore()
-  const esGhibli = tema === TEMAS.GHIBLI
+  const { isDark } = useTheme()
+  const esGhibli = !isDark
   const { setProyectoActivo } = useProjectStore()
 
   const [nombre, setNombre] = useState('')
@@ -75,11 +75,7 @@ export default function NuevoProyectoModal({ isOpen, onClose, onCreado }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-in fade-in duration-200">
-      <div className={`w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border-2 p-6 shadow-2xl flex flex-col justify-between ${
-        esGhibli
-          ? 'bg-[#FCFAF6] border-slate-900 text-slate-900 shadow-[6px_6px_0px_0px_rgba(30,41,59,0.9)]'
-          : 'bg-rdc-secondary border-rdc-border text-rdc-text'
-      }`}>
+      <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[var(--mep-border)] bg-[var(--mep-surface)] text-[var(--mep-text)] p-6 shadow-2xl flex flex-col justify-between">
         {/* Cabecera */}
         <div className="flex items-center justify-between pb-4 mb-4 border-b border-rdc-border">
           <div className="flex items-center gap-2.5">

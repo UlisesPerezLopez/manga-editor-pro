@@ -43,28 +43,49 @@ async def crear_capitulo(
     if not proyecto:
         raise HTTPException(status_code=404, detail="Proyecto no encontrado")
 
-    # Verificar que el número de capítulo no existe ya
+    # Normalizar número de capítulo y campos
+    num = datos.numero
+    if num is None or num <= 0:
+        max_cap = db.query(Capitulo.numero).filter(Capitulo.id_proyecto == proyecto_id).order_by(Capitulo.numero.desc()).first()
+        num = (max_cap[0] + 1) if max_cap else 1
+
+    sinopsis_val = datos.sinopsis or getattr(datos, 'resumen', None) or ""
+    guion_val = datos.guion_json or getattr(datos, 'escenas_json', None)
+    titulo_val = datos.titulo or f"Capítulo {num}"
+
     existente = db.query(Capitulo).filter(
         Capitulo.id_proyecto == proyecto_id,
-        Capitulo.numero == datos.numero
+        Capitulo.numero == num
     ).first()
-    if existente:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Ya existe el capítulo {datos.numero} en este proyecto"
-        )
 
-    nuevo = Capitulo(
-        id_proyecto=proyecto_id,
-        numero=datos.numero,
-        titulo=datos.titulo or f"Capítulo {datos.numero}",
-        sinopsis=datos.sinopsis,
-        guion_json=datos.guion_json
-    )
-    db.add(nuevo)
+    if existente:
+        if datos.titulo:
+            existente.titulo = datos.titulo
+        if sinopsis_val:
+            existente.sinopsis = sinopsis_val
+        if guion_val:
+            existente.guion_json = guion_val
+        capitulo_obj = existente
+    else:
+        nuevo = Capitulo(
+            id_proyecto=proyecto_id,
+            numero=num,
+            titulo=titulo_val,
+            sinopsis=sinopsis_val,
+            guion_json=guion_val
+        )
+        db.add(nuevo)
+        capitulo_obj = nuevo
+
+    # Propagar a nivel de proyecto si corresponde
+    if sinopsis_val and (not proyecto.sinopsis or num == 1):
+        proyecto.sinopsis = sinopsis_val
+    if guion_val and (not proyecto.guion_json or num == 1):
+        proyecto.guion_json = guion_val
+
     db.commit()
-    db.refresh(nuevo)
-    return nuevo
+    db.refresh(capitulo_obj)
+    return capitulo_obj
 
 
 @router.get("/{proyecto_id}",
@@ -118,10 +139,16 @@ async def actualizar_capitulo(
 
     if datos.titulo is not None:
         capitulo.titulo = datos.titulo
-    if datos.sinopsis is not None:
-        capitulo.sinopsis = datos.sinopsis
-    if datos.guion_json is not None:
-        capitulo.guion_json = datos.guion_json
+    sinopsis_val = datos.sinopsis if datos.sinopsis is not None else getattr(datos, 'resumen', None)
+    if sinopsis_val is not None:
+        capitulo.sinopsis = sinopsis_val
+        if capitulo.numero == 1 or not proyecto.sinopsis:
+            proyecto.sinopsis = sinopsis_val
+    guion_val = datos.guion_json if datos.guion_json is not None else getattr(datos, 'escenas_json', None)
+    if guion_val is not None:
+        capitulo.guion_json = guion_val
+        if capitulo.numero == 1 or not proyecto.guion_json:
+            proyecto.guion_json = guion_val
 
     db.commit()
     db.refresh(capitulo)
@@ -228,9 +255,15 @@ async def obtener_pagina(
     if not proyecto:
         raise HTTPException(status_code=404, detail="Proyecto no encontrado")
 
-    pagina = db.query(Pagina).filter(
-        Pagina.id == pagina_id
-    ).first()
+    pagina = (
+        db.query(Pagina)
+        .join(Capitulo, Pagina.id_capitulo == Capitulo.id)
+        .filter(
+            Pagina.id == pagina_id,
+            Capitulo.id_proyecto == proyecto_id
+        )
+        .first()
+    )
     if not pagina:
         raise HTTPException(status_code=404, detail="Página no encontrada")
 
@@ -258,21 +291,56 @@ async def guardar_canvas(
     if not proyecto:
         raise HTTPException(status_code=404, detail="Proyecto no encontrado")
 
-    pagina = db.query(Pagina).filter(
-        Pagina.id == pagina_id
-    ).first()
+    pagina = (
+        db.query(Pagina)
+        .join(Capitulo, Pagina.id_capitulo == Capitulo.id)
+        .filter(
+            Pagina.id == pagina_id,
+            Capitulo.id_proyecto == proyecto_id
+        )
+        .first()
+    )
     if not pagina:
         raise HTTPException(status_code=404, detail="Página no encontrada")
 
-    pagina.canvas_json = datos.canvas_json
+    # Normalizar canvas_json a string JSON si llega como dict/list
+    import base64
+    import json
+    import time
+    from pathlib import Path
+
+    if isinstance(datos.canvas_json, (dict, list)):
+        pagina.canvas_json = json.dumps(datos.canvas_json, ensure_ascii=False)
+    else:
+        pagina.canvas_json = datos.canvas_json
+
     if datos.thumbnail_url:
-        pagina.thumbnail_url = datos.thumbnail_url
+        thumb = datos.thumbnail_url.strip()
+        if thumb.startswith("data:image/") and "," in thumb:
+            try:
+                header, b64_data = thumb.split(",", 1)
+                ext = "png"
+                if "jpeg" in header or "jpg" in header:
+                    ext = "jpg"
+                elif "webp" in header:
+                    ext = "webp"
+                paginas_dir = Path("uploads/paginas")
+                paginas_dir.mkdir(parents=True, exist_ok=True)
+                filename = f"proyecto_{proyecto_id}_pag_{pagina_id}.{ext}"
+                (paginas_dir / filename).write_bytes(base64.b64decode(b64_data))
+                pagina.thumbnail_url = f"/uploads/paginas/{filename}?v={int(time.time())}"
+            except Exception as err:
+                print(f"[chapters.guardar_canvas] Aviso decodificando preview base64: {err}")
+                pagina.thumbnail_url = thumb
+        else:
+            pagina.thumbnail_url = thumb
 
     db.commit()
 
     return MensajeRespuesta(
         mensaje="Canvas guardado correctamente",
-        exito=True
+        exito=True,
+        datos={"thumbnail_url": pagina.thumbnail_url}
     )
 
 

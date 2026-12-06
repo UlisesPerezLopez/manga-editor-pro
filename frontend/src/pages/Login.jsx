@@ -1,41 +1,23 @@
 // Login.jsx
-// Página de inicio de sesión con diseño MEP, fondos dinámicos, selector de idioma y cambio de tema (Ghibli / Seiya).
+// Página de inicio de sesión con diseño MEP, fondos dinámicos, selector de idioma y tema (Atelier / Cosmos).
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import useAuthStore from '../store/authStore'
-import useThemeStore, { TEMAS } from '../store/themeStore'
 import LanguageSelector from '../components/common/LanguageSelector'
 import ThemeToggle from '../components/common/ThemeToggle'
-
-// Carga dinámica de Vite: obtiene todos los PNG que coincidan con el patrón
-const modulosFondos = import.meta.glob('../assets/fondo_login_*.png', { eager: true, query: '?url', import: 'default' })
-const fondosDisponibles = Object.values(modulosFondos)
 
 export default function Login() {
   const navigate = useNavigate()
   const { t } = useTranslation()
   const { login, cargando, error, limpiarError } = useAuthStore()
-  const { tema } = useThemeStore()
-  const esGhibli = tema === TEMAS.GHIBLI
 
   const [form, setForm] = useState({
     email: '',
     password: '',
     recordarme: false,
   })
-
-  // Estado para el fondo dinámico
-  const [fondoAleatorio, setFondoAleatorio] = useState('')
-
-  // Seleccionar fondo aleatorio al montar el componente
-  useEffect(() => {
-    if (fondosDisponibles.length > 0) {
-      const indice = Math.floor(Math.random() * fondosDisponibles.length)
-      setFondoAleatorio(fondosDisponibles[indice])
-    }
-  }, [])
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target
@@ -50,24 +32,21 @@ export default function Login() {
     e.preventDefault()
     const resultado = await login(form.email, form.password, form.recordarme)
     if (resultado.exito) {
-      navigate('/dashboard')
+      let pendingMode = null
+      try {
+        pendingMode = sessionStorage.getItem('mep_pending_mode')
+        if (pendingMode) sessionStorage.removeItem('mep_pending_mode')
+      } catch {}
+      if (pendingMode && ['propio', 'legendario', 'aleatorio'].includes(pendingMode)) {
+        navigate(`/new-project?mode=${pendingMode}`)
+      } else {
+        navigate('/dashboard')
+      }
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 relative overflow-hidden transition-colors duration-300">
-      {/* Fondo de imagen dinámica rotativa estática, clara y visible */}
-      {fondoAleatorio && (
-        <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
-          <img
-            src={fondoAleatorio}
-            alt="Manga Art Background"
-            className="w-full h-full object-cover scale-105 transition-all duration-700"
-          />
-          {/* Overlay temático para realce sin sobreexposición ni lavado */}
-          <div className={`absolute inset-0 ${esGhibli ? 'bg-black/20' : 'bg-black/40 backdrop-blur-[0.5px]'}`} />
-        </div>
-      )}
+    <div className="h-[100dvh] min-h-[600px] flex items-center justify-center p-4 relative z-10 overflow-x-clip overflow-y-auto transition-colors duration-300">
 
       {/* Selector de idioma y tema en esquina superior derecha */}
       <div className="absolute top-4 right-4 z-30 flex items-center gap-2">
@@ -76,36 +55,32 @@ export default function Login() {
       </div>
 
       {/* Contenedor del formulario */}
-      <div className="w-full max-w-md relative z-10 py-6">
+      <div className="w-full max-w-md relative z-10 py-2">
 
         {/* Logo y título estilo Manga Speech Box */}
         <div className="text-center mb-6">
           <Link to="/" className="inline-block group cursor-pointer select-none">
             <div
-              className={`px-6 py-4 rounded-2xl border-2 border-black transition-all duration-300 inline-block ${
-                esGhibli
-                  ? 'bg-white shadow-[4px_4px_0px_0px_rgba(5,150,105,0.9)]'
-                  : 'bg-[#0B0F19] shadow-[4px_4px_0px_0px_rgba(245,158,11,0.9)]'
-              }`}
+              className="mep-card px-6 py-4 transition-all duration-300 inline-block shadow-lg"
+              style={{
+                boxShadow: '4px 4px 0px 0px color-mix(in srgb, var(--mep-accent) 70%, transparent)',
+              }}
             >
               <h1
-                className={`font-manga text-4xl sm:text-5xl leading-none mb-1 group-hover:scale-105 transition-transform ${
-                  esGhibli ? 'text-emerald-700' : 'text-amber-500'
-                }`}
+                className="font-manga text-4xl sm:text-5xl leading-none mb-1 group-hover:scale-105 transition-transform"
+                style={{ color: 'var(--mep-accent)' }}
               >
                 MEP
               </h1>
               <p
-                className={`font-titulo text-base sm:text-lg font-black tracking-widest uppercase ${
-                  esGhibli ? 'text-slate-900' : 'text-white'
-                }`}
+                className="font-titulo text-base sm:text-lg font-black tracking-widest uppercase"
+                style={{ color: 'var(--mep-text)' }}
               >
                 Manga Editor Pro
               </p>
               <p
-                className={`text-xs mt-0.5 font-medium ${
-                  esGhibli ? 'text-slate-700' : 'text-slate-300'
-                }`}
+                className="text-xs mt-0.5 font-medium"
+                style={{ color: 'var(--mep-text-muted)' }}
               >
                 {t('brand.tagline')}
               </p>
@@ -115,11 +90,10 @@ export default function Login() {
 
         {/* Card de login con Glassmorphism refinado */}
         <div
-          className={`backdrop-blur-md rounded-2xl p-8 shadow-2xl transition-all duration-300 border ${
-            esGhibli
-              ? 'bg-[#FFFFFF]/85 border-[#D2DEC9] shadow-emerald-950/5'
-              : 'bg-slate-900/80 border-slate-700/80 shadow-black/50'
-          }`}
+          className="mep-card backdrop-blur-md p-8 shadow-2xl transition-all duration-300"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--mep-surface) 92%, transparent)',
+          }}
         >
           <h2 className="font-titulo text-2xl text-rdc-text mb-6 font-bold tracking-wide">
             {t('auth.loginTitle')}

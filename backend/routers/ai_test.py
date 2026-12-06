@@ -24,13 +24,14 @@ class ImageTestRequest(BaseModel):
 @router.post("/test-chat")
 async def ai_test_chat(datos: Optional[ChatTestRequest] = None):
     """
-    Envía un ping/mensaje a Gemini 3.7 Flash o modelo configurado vía FreeLLMAPI.
-    Devuelve: { "status": "ok", "provider": "FreeLLMAPI", "result": respuesta }
+    Envía un ping/mensaje al motor textual activo (Ollama Local por defecto o FreeLLMAPI en modo nube).
     """
-    prompt = datos.prompt if (datos and datos.prompt) else "Di '¡Hola Mangaka! FreeLLMAPI conectado con éxito a MEP.'"
+    from services.ai_router import get_ai_provider_mode
+    prompt = datos.prompt if (datos and datos.prompt) else "Di '¡Hola Mangaka! Motor IA conectado con éxito a MEP.'"
     system_prompt = datos.system_prompt if datos else None
     model = datos.model if datos else None
     json_mode = datos.json_mode if datos else False
+    provider_label = "ollama-local" if get_ai_provider_mode() == "local" else "FreeLLMAPI"
 
     try:
         respuesta = generar_texto_guion(
@@ -41,25 +42,26 @@ async def ai_test_chat(datos: Optional[ChatTestRequest] = None):
         )
         return {
             "status": "ok",
-            "provider": "FreeLLMAPI",
+            "provider": provider_label,
             "result": respuesta
         }
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Error comunicando con FreeLLMAPI en test-chat: {str(e)}"
+            detail=f"Error comunicando con {provider_label} en test-chat: {str(e)}"
         )
 
 
 @router.post("/test-image")
 async def ai_test_image(datos: Optional[ImageTestRequest] = None):
     """
-    Envía una solicitud de viñeta a @cf/black-forest-labs/flux-1-schnell y devuelve la URL generada.
-    Devuelve: { "status": "ok", "provider": "FreeLLMAPI", "result": url, "image_url": url }
+    Envía una solicitud de imagen al motor activo (ComfyUI Local por defecto o FreeLLMAPI en modo nube).
     """
+    from services.ai_router import get_ai_provider_mode
     prompt = datos.prompt if (datos and datos.prompt) else "Un guerrero manga shōnen con espada de fuego, estilo entintado"
     model = datos.model if datos else None
     size = datos.size if datos else "1024x1024"
+    provider_label = "comfyui-local" if get_ai_provider_mode() == "local" else "FreeLLMAPI"
 
     try:
         url_generada = generar_imagen_panel(
@@ -69,22 +71,45 @@ async def ai_test_image(datos: Optional[ImageTestRequest] = None):
         )
         return {
             "status": "ok",
-            "provider": "FreeLLMAPI",
+            "provider": provider_label,
             "result": url_generada,
             "image_url": url_generada
         }
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Error generando imagen con FreeLLMAPI en test-image: {str(e)}"
+            detail=f"Error generando imagen con {provider_label} en test-image: {str(e)}"
         )
 
 
 @router.get("/health/freellmapi")
 async def health_freellmapi():
     """
-    Verifica de forma ultraligera (timeout 500ms) si el servicio FreeLLMAPI responde en el puerto 31415.
+    Verifica conectividad del motor de imagen activo:
+    - En modo Local-First (AI_PROVIDER_MODE=local): verifica ComfyUI en http://127.0.0.1:8188/system_stats sin contactar FreeLLMAPI.
+    - En modo nube secundario: verifica FreeLLMAPI en el puerto 31415.
     """
+    from services.ai_router import get_ai_provider_mode
+    if get_ai_provider_mode() == "local":
+        comfy_url = os.getenv("COMFYUI_BASE_URL", "http://127.0.0.1:8188").rstrip("/")
+        online = False
+        detail = f"ComfyUI no está activo en {comfy_url}"
+        try:
+            async with httpx.AsyncClient(timeout=1.5) as client:
+                resp = await client.get(f"{comfy_url}/system_stats")
+                online = resp.status_code == 200
+                detail = f"Local AI: ComfyUI conectado y operativo en {comfy_url}" if online else f"HTTP {resp.status_code}"
+        except Exception:
+            online = False
+            detail = f"ComfyUI no está activo en {comfy_url}. Inicia ComfyUI en tu equipo para generar imágenes en local."
+        return {
+            "status": "ok",
+            "online": online,
+            "service": "comfyui-local",
+            "url": comfy_url,
+            "detail": detail
+        }
+
     base_url = os.getenv("FREELLMAPI_BASE_URL", "http://127.0.0.1:31415/v1")
     check_url = base_url.rstrip("/").removesuffix("/v1")
     if not check_url:

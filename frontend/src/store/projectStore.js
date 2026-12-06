@@ -5,18 +5,38 @@
 import { create } from 'zustand'
 import { projectsAPI, generateAPI, vinetasAPI } from '../services/api'
 
+let _proyectoLoadSeq = 0
+let _catalogoLoadSeq = 0
+
 const useProjectStore = create((set, get) => ({
   // Proyecto actualmente abierto
   proyectoActivo: null,
+  proyectoIdCargado: null,
   capitulos: [],
   guionGenerado: null,
-  capitulosGuiones: {}, // Mapeo de desglose técnico por número de capítulo: { [num]: { titulo_capitulo, sinopsis, escenas: [...] } }
+  capitulosGuiones: {}, // Mapeo de desglose técnico por número de capítulo (aislado por proyecto activo)
   sinopsisGenerada: null,
 
   // Mapa indexado por: `${proyectoId}_${capNum}_${pagNum}_${vinNum}`
   vinetasEstudio: {},
   vinetasCatalogo: [],
+  vinetasCatalogoProyectoId: null,
   cargandoVinetasCatalogo: false,
+
+  // Telemetría IA visible
+  telemetriaSinopsis: null,
+  telemetriaCapitulo: null,
+  telemetriaPortada: null,
+  telemetriaVineta: null,
+
+  // Marca de versión para invalidar borrador de portada cuando cambien sinopsis o personajes
+  portadaVersion: 0,
+  invalidarBorradorPortada: () => set(state => ({ portadaVersion: state.portadaVersion + 1 })),
+
+  setTelemetriaSinopsis: (t) => set({ telemetriaSinopsis: t }),
+  setTelemetriaCapitulo: (t) => set({ telemetriaCapitulo: t }),
+  setTelemetriaPortada: (t) => set({ telemetriaPortada: t }),
+  setTelemetriaVineta: (t) => set({ telemetriaVineta: t }),
 
   // Estados de carga
   cargandoProyecto: false,
@@ -30,20 +50,87 @@ const useProjectStore = create((set, get) => ({
 
   // ─── ACCIONES ──────────────────────────────────────────────────────────
 
-  setProyectoActivo: (proyecto) => set({
-    proyectoActivo: proyecto,
-    cargandoProyecto: false,
-    errorProyecto: null
+  // Purga inmediata del estado acoplado al proyecto anterior al cambiar de proyecto
+  resetearEstadoProyecto: (nuevoProyectoId = null) => set((state) => {
+    const idNorm = nuevoProyectoId ? Number(nuevoProyectoId) : null
+    const cambiaProyecto = idNorm !== null && Number(state.proyectoActivo?.id) !== idNorm
+    return {
+      proyectoActivo: cambiaProyecto ? null : state.proyectoActivo,
+      proyectoIdCargado: idNorm,
+      capitulos: [],
+      capitulosGuiones: {},
+      guionGenerado: null,
+      sinopsisGenerada: null,
+      vinetasEstudio: {},
+      vinetasCatalogo: [],
+      vinetasCatalogoProyectoId: null,
+      cargandoVinetasCatalogo: false,
+      telemetriaSinopsis: null,
+      telemetriaCapitulo: null,
+      telemetriaPortada: null,
+      telemetriaVineta: null,
+      errorProyecto: null,
+      errorGuion: null,
+      errorSinopsis: null,
+    }
+  }),
+
+  setProyectoActivo: (proyecto) => set((state) => {
+    const nuevoId = proyecto?.id ? Number(proyecto.id) : null
+    const anteriorId = state.proyectoActivo?.id ? Number(state.proyectoActivo.id) : null
+    const cambiaProyecto = nuevoId !== null && anteriorId !== null && nuevoId !== anteriorId
+    return {
+      proyectoActivo: proyecto,
+      proyectoIdCargado: nuevoId,
+      cargandoProyecto: false,
+      errorProyecto: null,
+      ...(cambiaProyecto
+        ? {
+            capitulos: [],
+            capitulosGuiones: {},
+            guionGenerado: null,
+            sinopsisGenerada: null,
+            vinetasEstudio: {},
+            vinetasCatalogo: [],
+            vinetasCatalogoProyectoId: null,
+            cargandoVinetasCatalogo: false,
+            telemetriaSinopsis: null,
+            telemetriaCapitulo: null,
+            telemetriaPortada: null,
+            telemetriaVineta: null,
+            errorGuion: null,
+            errorSinopsis: null,
+          }
+        : {}),
+    }
   }),
 
   cargarProyecto: async (id) => {
     if (!id) return null
-    set({ cargandoProyecto: true, errorProyecto: null })
+    const idNum = Number(id)
+    const seq = ++_proyectoLoadSeq
+    const estadoPrevio = get()
+    const cambiaProyecto =
+      (estadoPrevio.proyectoActivo?.id && Number(estadoPrevio.proyectoActivo.id) !== idNum) ||
+      (estadoPrevio.proyectoIdCargado && Number(estadoPrevio.proyectoIdCargado) !== idNum)
+
+    if (cambiaProyecto) {
+      get().resetearEstadoProyecto(idNum)
+    }
+
+    set({ cargandoProyecto: true, errorProyecto: null, proyectoIdCargado: idNum })
     try {
-      const respuesta = await projectsAPI.obtener(id)
-      set({ proyectoActivo: respuesta.data, cargandoProyecto: false })
+      const respuesta = await projectsAPI.obtener(idNum)
+      // Ignorar respuestas tardías de un proyecto anterior
+      if (seq !== _proyectoLoadSeq) return null
+      set({
+        proyectoActivo: respuesta.data,
+        proyectoIdCargado: Number(respuesta.data?.id || idNum),
+        cargandoProyecto: false,
+      })
       return respuesta.data
     } catch (error) {
+      if (seq !== _proyectoLoadSeq) return null
       console.error('Error al cargar proyecto:', error)
       const msg = error.response?.data?.detail || 'Error al cargar proyecto'
       set({ cargandoProyecto: false, errorProyecto: msg })
@@ -58,11 +145,14 @@ const useProjectStore = create((set, get) => ({
         titulo, genero, tono, premisa,
         num_capitulos: numCapitulos
       })
-      set({
+      const telemetria = respuesta.data?.ai_telemetry || null
+      set(state => ({
         sinopsisGenerada: respuesta.data.datos,
+        telemetriaSinopsis: telemetria,
+        portadaVersion: state.portadaVersion + 1,
         generandoSinopsis: false
-      })
-      return { exito: true, datos: respuesta.data.datos }
+      }))
+      return { exito: true, datos: respuesta.data.datos, ai_telemetry: telemetria }
     } catch (error) {
       const status = error.response?.status
       let msg = error.response?.data?.detail
@@ -88,15 +178,21 @@ const useProjectStore = create((set, get) => ({
         guardar_en_bd: true
       })
       const datosGuion = respuesta.data.datos
+      const telemetria = respuesta.data?.ai_telemetry || null
+      const guionEtiquetado =
+        datosGuion && typeof datosGuion === 'object'
+          ? { ...datosGuion, _proyectoId: Number(idProyecto) }
+          : datosGuion
       set(state => ({
-        guionGenerado: datosGuion,
+        guionGenerado: guionEtiquetado,
+        telemetriaCapitulo: telemetria,
         capitulosGuiones: {
           ...state.capitulosGuiones,
-          [numeroCapitulo]: datosGuion
+          [numeroCapitulo]: guionEtiquetado
         },
         generandoGuion: false
       }))
-      return { exito: true, datos: datosGuion }
+      return { exito: true, datos: datosGuion, ai_telemetry: telemetria }
     } catch (error) {
       const status = error.response?.status
       let msg = error.response?.data?.detail
@@ -146,10 +242,12 @@ const useProjectStore = create((set, get) => ({
     try {
       const res = await projectsAPI.actualizar(idProyecto, datos)
       if (res?.data) {
+        const invalidaPortada = Boolean(datos && ('sinopsis' in datos || 'premisa' in datos || 'guion_json' in datos))
         set(state => ({
           proyectoActivo: state.proyectoActivo?.id === idProyecto
             ? { ...state.proyectoActivo, ...res.data }
-            : state.proyectoActivo
+            : state.proyectoActivo,
+          portadaVersion: invalidaPortada ? state.portadaVersion + 1 : state.portadaVersion
         }))
         return { exito: true, proyecto: res.data }
       }
@@ -166,17 +264,29 @@ const useProjectStore = create((set, get) => ({
   },
 
 
-  setGuionCapitulo: (numeroCapitulo, guion) => set(state => ({
-    capitulosGuiones: {
-      ...state.capitulosGuiones,
-      [numeroCapitulo]: guion
-    },
-    guionGenerado: guion
-  })),
+  setGuionCapitulo: (numeroCapitulo, guion, proyectoIdOverride = null) => set(state => {
+    const pid = proyectoIdOverride ?? state.proyectoActivo?.id ?? state.proyectoIdCargado ?? null
+    const guionEtiquetado =
+      guion && typeof guion === 'object' && pid !== null
+        ? { ...guion, _proyectoId: Number(pid) }
+        : guion
+    return {
+      capitulosGuiones: {
+        ...state.capitulosGuiones,
+        [numeroCapitulo]: guionEtiquetado
+      },
+      guionGenerado: guionEtiquetado
+    }
+  }),
 
-  actualizarGuionCapitulo: (numeroCapitulo, updater) => set(state => {
+  actualizarGuionCapitulo: (numeroCapitulo, updater, proyectoIdOverride = null) => set(state => {
+    const pid = proyectoIdOverride ?? state.proyectoActivo?.id ?? state.proyectoIdCargado ?? null
     const actual = state.capitulosGuiones[numeroCapitulo] || null
-    const nuevo = typeof updater === 'function' ? updater(actual) : updater
+    const nuevoRaw = typeof updater === 'function' ? updater(actual) : updater
+    const nuevo =
+      nuevoRaw && typeof nuevoRaw === 'object' && pid !== null
+        ? { ...nuevoRaw, _proyectoId: Number(pid) }
+        : nuevoRaw
     return {
       capitulosGuiones: {
         ...state.capitulosGuiones,
@@ -302,16 +412,35 @@ const useProjectStore = create((set, get) => ({
     }
   }),
 
-  // Carga todas las viñetas generadas del proyecto desde SQLite
+  // Carga todas las viñetas generadas del proyecto desde SQLite (aislado por proyectoId)
   cargarVinetasCatalogo: async (idProyecto) => {
     if (!idProyecto) return []
-    set({ cargandoVinetasCatalogo: true })
+    const idNum = Number(idProyecto)
+    const seq = ++_catalogoLoadSeq
+    const estadoPrevio = get()
+
+    // Si cambiamos de proyecto, purgar catálogo anterior de inmediato antes del fetch
+    if (Number(estadoPrevio.vinetasCatalogoProyectoId) !== idNum) {
+      set({ vinetasCatalogo: [], vinetasCatalogoProyectoId: idNum, cargandoVinetasCatalogo: true })
+    } else {
+      set({ cargandoVinetasCatalogo: true })
+    }
+
     try {
-      const res = await vinetasAPI.listarVinetas(idProyecto)
-      const list = Array.isArray(res?.data) ? res.data : []
-      set({ vinetasCatalogo: list, cargandoVinetasCatalogo: false })
+      const res = await vinetasAPI.listarVinetas(idNum)
+      if (seq !== _catalogoLoadSeq) return []
+      const activoActual = get().proyectoIdCargado ?? get().proyectoActivo?.id
+      if (activoActual && Number(activoActual) !== idNum) return []
+
+      const rawList = Array.isArray(res?.data) ? res.data : []
+      const list = rawList.map(v => ({
+        ...v,
+        proyecto_id: v.proyecto_id !== undefined ? Number(v.proyecto_id) : idNum,
+      }))
+      set({ vinetasCatalogo: list, vinetasCatalogoProyectoId: idNum, cargandoVinetasCatalogo: false })
       return list
     } catch (e) {
+      if (seq !== _catalogoLoadSeq) return []
       console.warn('[projectStore] Error cargando catálogo de viñetas:', e)
       set({ cargandoVinetasCatalogo: false })
       return []
@@ -342,51 +471,60 @@ const useProjectStore = create((set, get) => ({
     }
   },
 
-  // Selector que consolida viñetas del capítulo actual (BD + memoria en tiempo real)
-  getVinetasCapitulo: (capituloNum) => {
+  // Selector que consolida viñetas del capítulo actual (BD + memoria en tiempo real, estrictamente filtrado por proyecto)
+  getVinetasCapitulo: (capituloNum, proyectoIdOverride = null) => {
     const state = get()
+    const activeProjId = proyectoIdOverride ?? state.proyectoActivo?.id ?? state.proyectoIdCargado ?? null
+    if (!activeProjId) return []
+    const projIdNum = Number(activeProjId)
+    const prefijoProj = `${projIdNum}_`
+
     const targetCap = capituloNum !== undefined && capituloNum !== null && !isNaN(Number(capituloNum))
       ? Number(capituloNum)
       : null
 
-    // 1. Viñetas de BD con imagen
-    const deCatalogo = (state.vinetasCatalogo || [])
+    // 1. Viñetas de BD con imagen pertenecientes estrictamente al proyecto activo
+    const catalogoValido =
+      state.vinetasCatalogoProyectoId === null || Number(state.vinetasCatalogoProyectoId) === projIdNum
+        ? (state.vinetasCatalogo || [])
+        : []
+
+    const deCatalogo = catalogoValido
       .filter(v => {
+        if (v.proyecto_id !== undefined && Number(v.proyecto_id) !== projIdNum) return false
         const vCap = Number(v.capitulo_num ?? v.capitulo ?? v.capNum)
         return (targetCap === null || vCap === targetCap) && Boolean(v.imagen_url)
       })
       .map(v => ({
         ...v,
+        proyecto_id: projIdNum,
         capitulo_num: Number(v.capitulo_num ?? v.capitulo ?? v.capNum),
         pagina_num: Number(v.pagina_num ?? v.pagina ?? v.pagNum),
         vineta_num: Number(v.vineta_num ?? v.vineta ?? v.vinNum)
       }))
 
-    // 2. Viñetas generadas en memoria durante la sesión en PanelArtStudio
-    const deEstudio = Object.entries(state.vinetasEstudio || {}).map(([clave, v]) => {
-      const partes = String(clave).split('_')
-      let cap = null, pag = null, vin = null
-      if (partes.length >= 4) {
-        cap = Number(partes[1])
-        pag = Number(partes[2])
-        vin = Number(partes[3])
-      } else if (partes.length === 3) {
-        cap = Number(partes[0])
-        pag = Number(partes[1])
-        vin = Number(partes[2])
-      }
-      return {
-        id: `estudio_${clave}`,
-        capitulo_num: v.capitulo_num !== undefined ? Number(v.capitulo_num) : cap,
-        pagina_num: v.pagina_num !== undefined ? Number(v.pagina_num) : pag,
-        vineta_num: v.vineta_num !== undefined ? Number(v.vineta_num) : vin,
-        imagen_url: v.imagen_url,
-        descripcion_escena: v.descripcion || v.descripcion_escena,
-        plano: v.plano,
-        dialogo: v.dialogo,
-        prompt_usado: v.prompt_usado
-      }
-    }).filter(v => (targetCap === null || Number(v.capitulo_num) === targetCap) && Boolean(v.imagen_url))
+    // 2. Viñetas generadas en memoria durante la sesión en PanelArtStudio (solo claves `${projIdNum}_...`)
+    const deEstudio = Object.entries(state.vinetasEstudio || {})
+      .filter(([clave]) => String(clave).startsWith(prefijoProj))
+      .map(([clave, v]) => {
+        const partes = String(clave).split('_')
+        const cap = partes.length >= 4 ? Number(partes[1]) : null
+        const pag = partes.length >= 4 ? Number(partes[2]) : null
+        const vin = partes.length >= 4 ? Number(partes[3]) : null
+        return {
+          id: `estudio_${clave}`,
+          proyecto_id: projIdNum,
+          capitulo_num: v.capitulo_num !== undefined ? Number(v.capitulo_num) : cap,
+          pagina_num: v.pagina_num !== undefined ? Number(v.pagina_num) : pag,
+          vineta_num: v.vineta_num !== undefined ? Number(v.vineta_num) : vin,
+          imagen_url: v.imagen_url,
+          descripcion_escena: v.descripcion || v.descripcion_escena,
+          plano: v.plano,
+          dialogo: v.dialogo,
+          prompt_usado: v.prompt_usado
+        }
+      })
+      .filter(v => (targetCap === null || Number(v.capitulo_num) === targetCap) && Boolean(v.imagen_url))
 
     // Mapa unificado indexado por cap_pag_vin (la memoria en vivo prevalece sobre la BD)
     const mapa = new Map()
@@ -400,13 +538,19 @@ const useProjectStore = create((set, get) => ({
   limpiarSinopsis: () => set({ sinopsisGenerada: null, errorSinopsis: null }),
   limpiarTodo: () => set({
     proyectoActivo: null,
+    proyectoIdCargado: null,
     capitulos: [],
     capitulosGuiones: {},
     vinetasEstudio: {},
     vinetasCatalogo: [],
+    vinetasCatalogoProyectoId: null,
     cargandoVinetasCatalogo: false,
     guionGenerado: null,
     sinopsisGenerada: null,
+    telemetriaSinopsis: null,
+    telemetriaCapitulo: null,
+    telemetriaPortada: null,
+    telemetriaVineta: null,
     errorProyecto: null,
     errorGuion: null,
     errorSinopsis: null

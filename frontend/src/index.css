@@ -69,7 +69,87 @@
    ═══════════════════════════════════════════════════════════════════ */
 
 :root,
-.theme-seiya {
+[data-theme="atelier"],
+.theme-atelier,
+.theme-ghibli {
+  /* Variables CSS semánticas oficiales MEP (Modo Día: Atelier — "Papel, Tinta y Bosque") */
+  --mep-bg: #F4F1EA;
+  --mep-surface: #FCFBF8;
+  --mep-surface-alt: #EFECE3;
+  --mep-border: #D8D1C2;
+  --mep-border-width: 1px;
+  --mep-text: #1F2421;
+  --mep-text-muted: #5B635E;
+  --mep-accent: #235948;
+  --mep-accent-hover: #1B4739;
+  --mep-accent-text: #FFFFFF;
+  --mep-ai-bg: #EDF2F4;
+  --mep-ai-border: #C8D6DD;
+  --mep-ai-text: #3A5A6B;
+  --mep-warm-bg: #F6EFE2;
+  --mep-warm-border: #E2D0B4;
+  --mep-warm-text: #9E6B3B;
+  --mep-radius-card: 16px;
+  --mep-font-family: 'Inter', sans-serif;
+  --mep-font-scale: 1;
+
+  /* Fondos papel editorial cálido, marfil limpio y piedra suave */
+  --bg-primary-rgb: 244 241 234;       /* #F4F1EA */
+  --bg-secondary-rgb: 252 251 248;     /* #FCFBF8 */
+  --bg-card-rgb: 239 236 227;          /* #EFECE3 */
+
+  /* Acento: Verde Bosque Editorial y Ocre Suave */
+  --accent-rgb: 35 89 72;              /* #235948 */
+  --accent-hover-rgb: 27 71 57;        /* #1B4739 */
+  --accent-secondary-rgb: 158 107 59;  /* #9E6B3B (Ocre Editorial) */
+
+  /* Textos: Tinta oscura legible y grafito cálido */
+  --text-primary-rgb: 31 36 33;        /* #1F2421 */
+  --text-secondary-rgb: 91 99 94;      /* #5B635E */
+
+  /* Bordes suaves de papel y lino */
+  --border-rgb: 216 209 194;           /* #D8D1C2 */
+  --border-glow-rgb: 35 89 72;         /* #235948 */
+
+  /* Semántica */
+  --success-rgb: 29 82 65;             /* #1D5241 */
+  --warning-rgb: 158 107 59;           /* #9E6B3B */
+  --error-rgb: 180 56 56;              /* #B43838 */
+
+  /* Badges & Efectos Editorial */
+  --badge-gold-rgb: 158 107 59;        /* Ocre Editorial */
+  --badge-purple-rgb: 58 90 107;       /* Azul Pizarra Apagado */
+
+  --theme-glow: 0 4px 16px rgba(35, 89, 72, 0.12);
+  --theme-subtle-glow: 0 4px 18px rgba(58, 90, 107, 0.10);
+  --overlay-bg: rgba(244, 241, 234, 0.90);
+  --glass-bg: rgba(252, 251, 248, 0.88);
+  --mep-scrollbar-track: rgba(31, 36, 33, 0.08);
+  --mep-scrollbar-thumb: rgba(35, 89, 72, 0.42);
+}
+
+[data-theme="cosmos"],
+[data-theme="seiya"],
+.theme-seiya,
+.theme-cosmos,
+.dark {
+  /* Variables CSS semánticas oficiales MEP (Modo Noche: Cosmos) */
+  --mep-bg: #0B0E1B;
+  --mep-surface: #13192B;
+  --mep-surface-alt: #1B233B;
+  --mep-border: #2A375A;
+  --mep-border-width: 1px;
+  --mep-text: #F1F5F9;
+  --mep-text-muted: #94A3B8;
+  --mep-accent: #E5A93C;
+  --mep-accent-text: #0B0E1B;
+  --mep-ai-bg: #1E1B4B;
+  --mep-ai-border: #6366F1;
+  --mep-ai-text: #E0E7FF;
+  --mep-radius-card: 16px;
+  --mep-font-family: 'Inter', sans-serif;
+  --mep-font-scale: 1;
+
   /* Fondo cósmico azul marino profundo y sombras de nebulosa */
   --bg-primary-rgb: 11 14 27;          /* #0B0E1B */
   --bg-secondary-rgb: 19 25 43;        /* #13192B */
@@ -101,40 +181,8 @@
   --theme-subtle-glow: 0 0 25px rgba(59, 130, 246, 0.2);
   --overlay-bg: rgba(11, 14, 27, 0.85);
   --glass-bg: rgba(19, 25, 43, 0.75);
-}
-
-.theme-ghibli {
-  /* Fondos marfil suave, verde pradera luminoso y azul cielo acuarela */
-  --bg-primary-rgb: 244 247 242;       /* #F4F7F2 */
-  --bg-secondary-rgb: 255 255 255;     /* #FFFFFF */
-  --bg-card-rgb: 234 242 232;          /* #EAF2E8 */
-
-  /* Acento: Verde esmeralda bosque y toques terracota nostálgicos */
-  --accent-rgb: 45 106 79;             /* #2D6A4F */
-  --accent-hover-rgb: 27 67 50;        /* #1B4332 */
-  --accent-secondary-rgb: 217 119 54;  /* #D97736 (Terracota Ghibli) */
-
-  /* Textos: Verde bosque muy oscuro con contraste AAA y musgo suave */
-  --text-primary-rgb: 27 45 35;        /* #1B2D23 */
-  --text-secondary-rgb: 82 110 93;     /* #526E5D */
-
-  /* Bordes de tono musgo/madera clara sutil */
-  --border-rgb: 210 222 201;           /* #D2DEC9 */
-  --border-glow-rgb: 45 106 79;        /* #2D6A4F */
-
-  /* Semántica */
-  --success-rgb: 46 125 50;            /* #2E7D32 */
-  --warning-rgb: 217 119 54;           /* #D97736 */
-  --error-rgb: 198 40 40;              /* #C62828 */
-
-  /* Badges & Efectos Ghibli */
-  --badge-gold-rgb: 212 163 115;       /* Oro Suave */
-  --badge-purple-rgb: 69 123 157;      /* Azul Lago */
-
-  --theme-glow: 0 4px 18px rgba(45, 106, 79, 0.15);
-  --theme-subtle-glow: 0 4px 22px rgba(217, 119, 54, 0.12);
-  --overlay-bg: rgba(244, 247, 242, 0.88);
-  --glass-bg: rgba(255, 255, 255, 0.85);
+  --mep-scrollbar-track: rgba(15, 23, 42, 0.55);
+  --mep-scrollbar-thumb: rgba(148, 163, 184, 0.55);
 }
 
 /* Reset y transiciones globales de tema */
@@ -144,61 +192,110 @@
   box-sizing: border-box;
 }
 
+html {
+  font-size: calc(16px * var(--mep-font-scale, 1));
+  overflow-x: clip;
+}
+
+/* Ocultar el carril visual del scrollbar en rutas con BackgroundSlideshow manteniendo scroll operativo */
+html.mep-slideshow-active {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html.mep-slideshow-active::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Solo Firefox: evita anular ::-webkit-scrollbar en Chrome/Brave */
+@supports not selector(::-webkit-scrollbar) {
+  html:not(.mep-slideshow-active) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--mep-scrollbar-thumb) var(--mep-scrollbar-track);
+  }
+  .custom-scrollbar,
+  .mep-scroll-stable {
+    scrollbar-width: thin;
+    scrollbar-color: var(--mep-scrollbar-thumb) var(--mep-scrollbar-track);
+  }
+}
+
 html, body {
-  background-color: rgb(var(--bg-primary-rgb));
-  color: rgb(var(--text-primary-rgb));
-  font-family: 'Inter', sans-serif;
-  min-height: 100vh;
+  background-color: var(--mep-bg, rgb(var(--bg-primary-rgb)));
+  color: var(--mep-text, rgb(var(--text-primary-rgb)));
+  font-family: var(--mep-font-family, 'Inter', sans-serif);
+  min-height: 100%;
   -webkit-font-smoothing: antialiased;
   position: relative;
-  overflow-x: hidden;
   transition: background-color 0.35s ease, color 0.35s ease, border-color 0.35s ease;
 }
 
-/* Capa de atmósfera y fondo temático */
-body::before {
-  content: '';
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  z-index: -1;
-  background-size: cover;
-  background-position: center;
-  filter: blur(1.5px);
-  opacity: 0.16;
-  animation: backgroundSlideShow 60s infinite;
-  transition: opacity 0.4s ease, filter 0.4s ease;
-  pointer-events: none;
+body {
+  overflow-x: clip;
 }
 
-.theme-ghibli body::before,
-.theme-ghibli::before {
-  opacity: 0.12;
-  filter: blur(1.5px);
+/* Utilidades semánticas vinculadas a los tokens --mep-* */
+.mep-ai-badge {
+  background-color: var(--mep-ai-bg);
+  border-color: var(--mep-ai-border);
+  color: var(--mep-ai-text);
 }
 
-.theme-seiya body::before,
-.theme-seiya::before {
-  opacity: 0.18;
-  filter: blur(1.5px);
+.mep-surface,
+.mep-card {
+  background-color: var(--mep-surface);
+  border-color: var(--mep-border);
+  border-width: var(--mep-border-width, 1px);
+  border-style: solid;
+  color: var(--mep-text);
+  border-radius: var(--mep-radius-card, 16px);
 }
 
-/* Scrollbar temática */
+:root[data-mep-custom-radius="true"] .rounded-2xl {
+  border-radius: var(--mep-radius-card, 16px) !important;
+}
+
+:root[data-mep-border-width="2px"] .mep-card,
+:root[data-mep-border-width="2px"] .mep-surface {
+  border-width: 2px;
+}
+
+:root[data-mep-custom-font="true"] .font-titulo {
+  font-family: var(--mep-font-family, 'Inter', sans-serif) !important;
+}
+
+/* Scrollbar global visible y elegante (8px) en toda la app fuera de .mep-slideshow-active */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: rgb(var(--bg-primary-rgb));
+  background: var(--mep-scrollbar-track, rgba(15, 23, 42, 0.08));
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgb(var(--border-rgb));
-  border-radius: 3px;
+  background: var(--mep-scrollbar-thumb, rgba(27, 107, 86, 0.45));
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  background-clip: padding-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgb(var(--accent-rgb));
+  background: var(--mep-accent, #E5A93C);
+}
+
+/* Mantener oculto el carril en pantallas slideshow */
+html.mep-slideshow-active::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.mep-scroll-stable {
+  scrollbar-gutter: stable;
 }
 
 /* Clases tipográficas oficiales */
@@ -269,31 +366,120 @@ body::before {
   animation: fallingLeaf 10s linear infinite;
 }
 
-@keyframes backgroundSlideShow {
-  0%, 33% {
-    background-image: url('./assets/fondo_login_1.png');
-  }
-  34%, 66% {
-    background-image: url('./assets/fondo_login_2.png');
-  }
-  67%, 100% {
-    background-image: url('./assets/fondo_login_3.png');
-  }
+/* Scrollbar personalizada visible (8px) para cuadrículas y paneles internos */
+.custom-scrollbar {
+  scrollbar-gutter: stable;
 }
-
-/* Scrollbar personalizada para cuadrículas y paneles */
 .custom-scrollbar::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
 }
 .custom-scrollbar::-webkit-scrollbar-track {
-  background: rgba(0, 0, 0, 0.06);
-  border-radius: 4px;
+  background: var(--mep-scrollbar-track, rgba(15, 23, 42, 0.08));
+  border-radius: 9999px;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(15, 23, 42, 0.35);
-  border-radius: 4px;
+  background: var(--mep-scrollbar-thumb, rgba(27, 107, 86, 0.45));
+  border-radius: 9999px;
 }
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(15, 23, 42, 0.6);
+  background: var(--mep-accent, #E5A93C);
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   ARMONIZACIÓN CROMÁTICA EN TEMA ATELIER ("Papel, Tinta y Bosque")
+   Erradica neones morados/índigos/naranjas y bordes #000000 puros en modo día
+   ═══════════════════════════════════════════════════════════════════ */
+
+[data-theme="atelier"] .bg-purple-600,
+[data-theme="atelier"] .bg-purple-700,
+[data-theme="atelier"] .bg-indigo-600,
+[data-theme="atelier"] .bg-indigo-500 {
+  background-color: var(--mep-accent, #235948) !important;
+  color: var(--mep-accent-text, #FFFFFF) !important;
+}
+
+[data-theme="atelier"] .hover\:bg-purple-700:hover,
+[data-theme="atelier"] .hover\:bg-purple-500:hover,
+[data-theme="atelier"] .hover\:bg-indigo-500:hover,
+[data-theme="atelier"] .hover\:bg-indigo-700:hover {
+  background-color: var(--mep-accent-hover, #1B4739) !important;
+}
+
+[data-theme="atelier"] .bg-purple-50,
+[data-theme="atelier"] .bg-purple-100,
+[data-theme="atelier"] .bg-purple-500\/10,
+[data-theme="atelier"] .bg-purple-500\/15,
+[data-theme="atelier"] .bg-purple-500\/20,
+[data-theme="atelier"] .bg-indigo-500\/10,
+[data-theme="atelier"] .bg-indigo-500\/15 {
+  background-color: var(--mep-ai-bg, #EDF2F4) !important;
+}
+
+[data-theme="atelier"] .bg-purple-950\/40,
+[data-theme="atelier"] .bg-purple-950\/50 {
+  background-color: var(--mep-ai-bg, #EDF2F4) !important;
+  color: var(--mep-ai-text, #3A5A6B) !important;
+}
+
+[data-theme="atelier"] .border-purple-500,
+[data-theme="atelier"] .border-purple-600,
+[data-theme="atelier"] .border-purple-500\/30,
+[data-theme="atelier"] .border-purple-500\/40,
+[data-theme="atelier"] .border-purple-200,
+[data-theme="atelier"] .border-indigo-500,
+[data-theme="atelier"] .border-indigo-500\/30 {
+  border-color: var(--mep-ai-border, #C8D6DD) !important;
+}
+
+[data-theme="atelier"] .text-purple-600,
+[data-theme="atelier"] .text-purple-700,
+[data-theme="atelier"] .text-purple-800,
+[data-theme="atelier"] .text-purple-900,
+[data-theme="atelier"] .text-purple-400,
+[data-theme="atelier"] .text-purple-300,
+[data-theme="atelier"] .text-indigo-500,
+[data-theme="atelier"] .text-indigo-600,
+[data-theme="atelier"] .text-indigo-400 {
+  color: var(--mep-ai-text, #3A5A6B) !important;
+}
+
+/* Avisos cálidos y acentos ámbar/naranja -> Ocre Editorial suave en Atelier */
+[data-theme="atelier"] .bg-amber-50,
+[data-theme="atelier"] .bg-amber-500\/10,
+[data-theme="atelier"] .bg-amber-500\/15,
+[data-theme="atelier"] .bg-amber-500\/20 {
+  background-color: var(--mep-warm-bg, #F6EFE2) !important;
+}
+
+[data-theme="atelier"] .border-amber-500,
+[data-theme="atelier"] .border-amber-500\/30,
+[data-theme="atelier"] .border-amber-500\/35,
+[data-theme="atelier"] .border-amber-500\/40,
+[data-theme="atelier"] .border-amber-500\/50 {
+  border-color: var(--mep-warm-border, #E2D0B4) !important;
+}
+
+[data-theme="atelier"] .text-amber-400,
+[data-theme="atelier"] .text-amber-500,
+[data-theme="atelier"] .text-amber-700 {
+  color: var(--mep-warm-text, #9E6B3B) !important;
+}
+
+/* Suavizar bordes negros puros (#000000 / slate-900) y sombras duras en tarjetas/inputs de Atelier */
+[data-theme="atelier"] .border-slate-900,
+[data-theme="atelier"] .border-black {
+  border-color: var(--mep-border, #D8D1C2) !important;
+}
+
+[data-theme="atelier"] .border-slate-900\/20,
+[data-theme="atelier"] .border-slate-900\/15 {
+  border-color: var(--mep-border, #D8D1C2) !important;
+}
+
+[data-theme="atelier"] [class*="shadow-[3px_3px_0px_0px_rgba(0,0,0"],
+[data-theme="atelier"] [class*="shadow-[4px_4px_0px_0px_rgba(0,0,0"],
+[data-theme="atelier"] [class*="shadow-[2px_2px_0px_0px_rgba(0,0,0"],
+[data-theme="atelier"] [class*="shadow-[3px_3px_0px_0px_rgba(15,23,42"] {
+  box-shadow: 0 2px 10px rgba(31, 36, 33, 0.06) !important;
 }

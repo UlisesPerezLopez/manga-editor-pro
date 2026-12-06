@@ -20,9 +20,12 @@ import {
   Compass
 } from 'lucide-react'
 import { projectsAPI, obtenerUrlImagen } from '../services/api'
+import useAiStore from '../store/aiStore'
 import Spinner from './UI/Spinner'
 
 export default function MoodboardModal({ isOpen, onClose, styleId }) {
+  const { aiMode, providerMode } = useAiStore()
+  const motorImagenEtiqueta = (providerMode === 'local' || aiMode === 'local') ? 'ComfyUI Local' : 'Motor de Imagen Activo'
   const [cargando, setCargando] = useState(false)
   const [error, setError] = useState(null)
   const [datosEstilo, setDatosEstilo] = useState(null)
@@ -94,27 +97,27 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200">
       <div
-        className="relative w-full max-w-5xl bg-white dark:bg-slate-900 border-2 border-slate-900 dark:border-slate-700 rounded-2xl shadow-[6px_6px_0px_0px_rgba(0,0,0,0.85)] dark:shadow-[6px_6px_0px_0px_rgba(255,255,255,0.1)] max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
+        className="relative w-full max-w-5xl bg-[var(--mep-surface)] text-[var(--mep-text)] border border-[var(--mep-border)] rounded-2xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* ── Cabecera del Moodboard ── */}
-        <div className="flex items-center justify-between p-4 sm:p-5 border-b-2 border-slate-900 dark:border-slate-700 bg-amber-50/70 dark:bg-slate-800/80 flex-shrink-0">
+        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-[var(--mep-border)] bg-[var(--mep-bg)] flex-shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-white dark:bg-slate-900 flex items-center justify-center shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)]">
-              <BookOpen className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
+            <div className="w-11 h-11 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-surface)] flex items-center justify-center shadow-xs">
+              <BookOpen className="w-6 h-6 text-[var(--mep-accent)]" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-titulo text-lg sm:text-xl font-black text-slate-900 dark:text-white">
+                <h3 className="font-titulo text-lg sm:text-xl font-black text-[var(--mep-text)]">
                   {detalles.nombre_oficial || 'Moodboard de Referencias Canónicas'}
                 </h3>
-                <span className="hidden sm:inline-block text-[11px] px-2.5 py-0.5 rounded-full border border-slate-900 dark:border-slate-700 bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 font-bold uppercase tracking-wider font-titulo">
+                <span className="hidden sm:inline-block text-[11px] px-2.5 py-0.5 rounded-full border border-[var(--mep-border)] bg-[var(--mep-surface)] text-[var(--mep-accent)] font-bold uppercase tracking-wider font-titulo">
                   Biblia Canónica
                 </span>
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
+              <p className="text-xs text-[var(--mep-text-muted)] font-medium">
                 {detalles.referencia_cultural ? (
-                  <span>Referencia Cultural: <strong className="text-slate-900 dark:text-slate-100">{detalles.referencia_cultural}</strong></span>
+                  <span>Referencia Cultural: <strong className="text-[var(--mep-text)]">{detalles.referencia_cultural}</strong></span>
                 ) : (
                   'Explora las claves gráficas maestras y la galería de referencia oficial.'
                 )}
@@ -123,13 +126,13 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="hidden md:flex items-center gap-1.5 font-mono text-xs font-bold px-3 py-1 rounded-lg border-2 border-slate-900 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)]">
-              <ImageIcon className="w-3.5 h-3.5 text-indigo-500" />
+            <span className="hidden md:flex items-center gap-1.5 font-mono text-xs font-bold px-3 py-1 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-surface)] text-[var(--mep-text)]">
+              <ImageIcon className="w-3.5 h-3.5 text-[var(--mep-accent)]" />
               {referencias.length} Muestras
             </span>
             <button
               onClick={onClose}
-              className="w-9 h-9 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-red-500 hover:text-white dark:hover:bg-red-600 text-slate-800 dark:text-slate-200 flex items-center justify-center shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all cursor-pointer"
+              className="w-9 h-9 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-surface)] hover:bg-red-500 hover:text-white hover:border-red-500 text-[var(--mep-text)] flex items-center justify-center transition-all cursor-pointer"
               title="Cerrar ventana"
             >
               <X className="w-5 h-5" />
@@ -144,8 +147,8 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
               <Spinner texto="Cargando fichas técnicas y láminas canónicas..." size="md" />
             </div>
           ) : error ? (
-            <div className="p-4 rounded-xl border-2 border-red-600 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-sm font-semibold flex items-center gap-3 shadow-[2px_2px_0px_0px_rgba(220,38,38,0.85)]">
-              <AlertCircle className="w-5 h-5 flex-shrink-0 text-red-600" />
+            <div className="p-4 rounded-xl border border-red-500/60 bg-red-500/10 text-red-600 dark:text-red-300 text-sm font-semibold flex items-center gap-3">
+              <AlertCircle className="w-5 h-5 flex-shrink-0 text-red-500" />
               <span>{error}</span>
             </div>
           ) : (
@@ -153,56 +156,56 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
               {/* 1. Fichas Técnicas de la Biblia de Estilo */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <h4 className="font-titulo text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
-                    <Compass className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                  <h4 className="font-titulo text-sm font-black text-[var(--mep-text)] uppercase tracking-wider flex items-center gap-2">
+                    <Compass className="w-4 h-4 text-[var(--mep-accent)]" />
                     <span>Fichas Técnicas de Ejecución Gráfica</span>
                   </h4>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
-                    Reglas canónicas inyectadas en el motor FLUX.1
+                  <span className="text-xs text-[var(--mep-text-muted)]">
+                    Reglas canónicas inyectadas en {motorImagenEtiqueta}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
                   {/* Ficha 1: Linework */}
-                  <div className="p-3.5 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] space-y-1">
-                    <div className="flex items-center gap-2 text-indigo-700 dark:text-indigo-400 font-titulo font-bold text-xs uppercase tracking-wider">
+                  <div className="p-3.5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] shadow-xs space-y-1">
+                    <div className="flex items-center gap-2 text-[var(--mep-accent)] font-titulo font-bold text-xs uppercase tracking-wider">
                       <Feather className="w-4 h-4" />
                       <span>1. Linework & Inking (Trazo y Línea)</span>
                     </div>
-                    <p className="text-xs text-slate-700 dark:text-slate-300 font-medium leading-relaxed">
+                    <p className="text-xs text-[var(--mep-text-muted)] font-medium leading-relaxed">
                       {detalles.linework || 'Trazo calibrado característico de la escuela artística.'}
                     </p>
                   </div>
 
                   {/* Ficha 2: Shading & Sombras */}
-                  <div className="p-3.5 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] space-y-1">
-                    <div className="flex items-center gap-2 text-purple-700 dark:text-purple-400 font-titulo font-bold text-xs uppercase tracking-wider">
+                  <div className="p-3.5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] shadow-xs space-y-1">
+                    <div className="flex items-center gap-2 text-[var(--mep-accent)] font-titulo font-bold text-xs uppercase tracking-wider">
                       <Layers className="w-4 h-4" />
                       <span>2. Shading & Tramas (Sombras y Textura)</span>
                     </div>
-                    <p className="text-xs text-slate-700 dark:text-slate-300 font-medium leading-relaxed">
+                    <p className="text-xs text-[var(--mep-text-muted)] font-medium leading-relaxed">
                       {detalles.shading_technique || 'Tramado screentone contrastado con negro pleno.'}
                     </p>
                   </div>
 
                   {/* Ficha 3: Color Palette */}
-                  <div className="p-3.5 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] space-y-1">
-                    <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400 font-titulo font-bold text-xs uppercase tracking-wider">
+                  <div className="p-3.5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] shadow-xs space-y-1">
+                    <div className="flex items-center gap-2 text-[var(--mep-accent)] font-titulo font-bold text-xs uppercase tracking-wider">
                       <Palette className="w-4 h-4" />
                       <span>3. Color Palette (Paleta Cromática)</span>
                     </div>
-                    <p className="text-xs text-slate-700 dark:text-slate-300 font-medium leading-relaxed">
+                    <p className="text-xs text-[var(--mep-text-muted)] font-medium leading-relaxed">
                       {detalles.color_palette || 'Gama cromática equilibrada de saturación y contraste.'}
                     </p>
                   </div>
 
                   {/* Ficha 4: Anatomy & Acting */}
-                  <div className="p-3.5 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] space-y-1">
-                    <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-titulo font-bold text-xs uppercase tracking-wider">
+                  <div className="p-3.5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] shadow-xs space-y-1">
+                    <div className="flex items-center gap-2 text-[var(--mep-accent)] font-titulo font-bold text-xs uppercase tracking-wider">
                       <Sparkles className="w-4 h-4" />
                       <span>4. Anatomy & Acting (Anatomía y Expresión)</span>
                     </div>
-                    <p className="text-xs text-slate-700 dark:text-slate-300 font-medium leading-relaxed">
+                    <p className="text-xs text-[var(--mep-text-muted)] font-medium leading-relaxed">
                       {detalles.anatomy_acting || 'Deformación expresiva y lenguaje corporal definidos.'}
                     </p>
                   </div>
@@ -210,12 +213,12 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
 
                 {/* Ficha 5: Atmosphere & Backgrounds */}
                 {detalles.atmosphere_backgrounds && (
-                  <div className="p-3.5 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-blue-50/60 dark:bg-slate-800/70 shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] space-y-1">
-                    <div className="flex items-center gap-2 text-blue-700 dark:text-blue-400 font-titulo font-bold text-xs uppercase tracking-wider">
+                  <div className="p-3.5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] shadow-xs space-y-1">
+                    <div className="flex items-center gap-2 text-[var(--mep-accent)] font-titulo font-bold text-xs uppercase tracking-wider">
                       <BookOpen className="w-4 h-4" />
                       <span>5. Atmosphere & Backgrounds (Entornos y Fondos)</span>
                     </div>
-                    <p className="text-xs text-slate-700 dark:text-slate-300 font-medium leading-relaxed">
+                    <p className="text-xs text-[var(--mep-text-muted)] font-medium leading-relaxed">
                       {detalles.atmosphere_backgrounds}
                     </p>
                   </div>
@@ -223,10 +226,10 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
 
                 {/* Prompt Tokens Inyectados */}
                 {detalles.prompt_tokens && (
-                  <div className="p-3 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-slate-950 text-emerald-400 font-mono text-[11px] leading-relaxed shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)]">
-                    <div className="text-slate-400 font-sans font-bold text-[10px] uppercase tracking-wider mb-1 flex items-center gap-1">
-                      <FileCode className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>Tokens Canónicos Compilados (FLUX.1):</span>
+                  <div className="p-3 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] font-mono text-[11px] leading-relaxed shadow-xs">
+                    <div className="text-[var(--mep-text-muted)] font-sans font-bold text-[10px] uppercase tracking-wider mb-1 flex items-center gap-1">
+                      <FileCode className="w-3.5 h-3.5 text-[var(--mep-accent)]" />
+                      <span>Tokens Canónicos Compilados ({motorImagenEtiqueta}):</span>
                     </div>
                     {detalles.prompt_tokens}
                   </div>
@@ -236,17 +239,17 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
               {/* 2. Galería de Muestras Canónicas Locales */}
               <div className="space-y-3 pt-2">
                 <div className="flex items-center justify-between">
-                  <h4 className="font-titulo text-sm font-black text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
-                    <ImageIcon className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+                  <h4 className="font-titulo text-sm font-black text-[var(--mep-text)] uppercase tracking-wider flex items-center gap-2">
+                    <ImageIcon className="w-4 h-4 text-[var(--mep-accent)]" />
                     <span>Láminas de Referencia Visual ({referencias.length})</span>
                   </h4>
-                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                  <span className="text-xs text-[var(--mep-text-muted)]">
                     Haz clic en una lámina para ampliarla con Lightbox
                   </span>
                 </div>
 
                 {referencias.length === 0 ? (
-                  <div className="p-8 text-center rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-xs">
+                  <div className="p-8 text-center rounded-xl border border-dashed border-[var(--mep-border)] text-[var(--mep-text-muted)] text-xs">
                     No hay imágenes de muestra registradas para este identificador de estilo.
                   </div>
                 ) : (
@@ -255,7 +258,7 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
                       <div
                         key={idx}
                         onClick={() => setImagenActivaIndex(idx)}
-                        className="group relative aspect-[3/4] rounded-xl overflow-hidden border-2 border-slate-900 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] cursor-pointer hover:translate-y-[-2px] hover:shadow-[4px_4px_0px_0px_rgba(0,0,0,0.85)] transition-all"
+                        className="group relative aspect-[3/4] rounded-xl overflow-hidden border border-[var(--mep-border)] bg-[var(--mep-bg)] shadow-xs cursor-pointer hover:translate-y-[-2px] hover:border-[var(--mep-accent)] transition-all"
                       >
                         <img
                           src={obtenerUrlImagen(url)}
@@ -271,7 +274,7 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
                           </span>
                         </div>
                         {/* Badge de número */}
-                        <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-slate-900/80 text-white font-mono text-[9px] font-bold">
+                        <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/80 text-white font-mono text-[9px] font-bold">
                           #{idx + 1}
                         </span>
                       </div>
@@ -284,14 +287,14 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
         </div>
 
         {/* ── Footer ── */}
-        <div className="p-3 sm:p-4 border-t-2 border-slate-900 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/90 flex items-center justify-between flex-shrink-0">
-          <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+        <div className="p-3 sm:p-4 border-t border-[var(--mep-border)] bg-[var(--mep-bg)] flex items-center justify-between flex-shrink-0">
+          <div className="flex items-center gap-2 text-xs text-[var(--mep-text-muted)]">
+            <CheckCircle2 className="w-4 h-4 text-[var(--mep-accent)] flex-shrink-0" />
             <span>Firma visual activa y garantizada para las viñetas del cómic.</span>
           </div>
           <button
             onClick={onClose}
-            className="py-2 px-5 rounded-xl border-2 border-slate-900 dark:border-slate-700 bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 font-titulo font-bold text-xs text-slate-900 dark:text-white shadow-[2px_2px_0px_0px_rgba(0,0,0,0.85)] active:translate-x-[1px] active:translate-y-[1px] active:shadow-none transition-all cursor-pointer"
+            className="py-2 px-5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-surface)] hover:border-[var(--mep-accent)] font-titulo font-bold text-xs text-[var(--mep-text)] transition-all cursor-pointer"
           >
             Cerrar Moodboard
           </button>

@@ -235,24 +235,24 @@ export default function LayersPanel({ canvas, onActualizar }) {
   }
 
   return (
-    <div className="flex flex-col h-full bg-rdc-secondary text-xs">
-      <div className="p-3 border-b border-rdc-border flex items-center justify-between gap-2">
-        <p className="font-titulo font-bold text-rdc-text tracking-wide text-xs truncate">
+    <div className="flex flex-col h-full bg-[var(--mep-surface)] text-[var(--mep-text)] text-xs">
+      <div className="p-3 border-b border-[var(--mep-border)] flex items-center justify-between gap-2">
+        <p className="font-titulo font-bold text-[var(--mep-text)] tracking-wide text-xs truncate">
           📑 {t('editor.layers.title')} ({objetos.length})
         </p>
         <button
           type="button"
           onClick={limpiarHuerfanos}
-          className="px-2 py-1 bg-rdc-card hover:bg-rdc-primary border border-rdc-border hover:border-amber-500 text-amber-400 hover:text-amber-300 text-[11px] font-titulo font-bold rounded-lg transition-all flex items-center gap-1 cursor-pointer shadow-xs flex-shrink-0"
+          className="px-2 py-1 bg-[var(--mep-bg)] hover:border-[var(--mep-accent)] border border-[var(--mep-border)] text-[var(--mep-accent)] text-[11px] font-titulo font-bold rounded-lg transition-all flex items-center gap-1 cursor-pointer shadow-xs flex-shrink-0"
           title="Elimina trazos de pincel huérfanos e ilustraciones flotantes no asignadas a viñetas"
         >
           <span>🧹 Limpiar Huérfanos</span>
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
+      <div className="flex-1 overflow-y-auto mep-scroll-stable p-2 space-y-1.5">
         {objetos.length === 0 ? (
-          <div className="text-center py-8 text-rdc-muted text-xs font-titulo">
+          <div className="text-center py-8 text-[var(--mep-text-muted)] text-xs font-titulo">
             <p className="text-2xl mb-1.5 opacity-60">📑</p>
             {t('editor.layers.noObjects')}
           </div>
@@ -270,8 +270,8 @@ export default function LayersPanel({ canvas, onActualizar }) {
                 onClick={() => seleccionarObjeto(obj)}
                 className={`group flex items-center justify-between p-2 rounded-lg border transition-all cursor-pointer ${
                   esActivo
-                    ? 'bg-rdc-accent/15 border-rdc-accent text-rdc-text font-semibold shadow-sm'
-                    : 'bg-rdc-card/70 border-rdc-border hover:border-rdc-border-hover text-rdc-muted hover:text-rdc-text'
+                    ? 'bg-[var(--mep-bg)] border-[var(--mep-accent)] text-[var(--mep-text)] font-semibold shadow-sm'
+                    : 'bg-[var(--mep-bg)] border-[var(--mep-border)] hover:border-[var(--mep-accent)] text-[var(--mep-text-muted)] hover:text-[var(--mep-text)]'
                 } ${!esVisible ? 'opacity-40' : ''}`}
               >
                 {/* Nombre y tipo */}
@@ -285,7 +285,7 @@ export default function LayersPanel({ canvas, onActualizar }) {
                       onBlur={() => guardarNombre(obj)}
                       onKeyDown={(e) => e.key === 'Enter' && guardarNombre(obj)}
                       autoFocus
-                      className="bg-rdc-secondary border border-rdc-accent px-1.5 py-0.5 rounded text-xs text-rdc-text w-full outline-none font-titulo"
+                      className="bg-[var(--mep-surface)] border border-[var(--mep-accent)] px-1.5 py-0.5 rounded text-xs text-[var(--mep-text)] w-full outline-none font-titulo"
                     />
                   ) : (
                     <span

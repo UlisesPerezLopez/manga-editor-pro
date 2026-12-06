@@ -177,16 +177,16 @@ export default function PublishModal({ abierto, onCerrar, proyecto, capitulos = 
               onClick={() => setAccesoAnticipado(!accesoAnticipado)}
               className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
                 accesoAnticipado
-                  ? 'bg-purple-950/40 border-purple-500/50 text-purple-300'
-                  : 'bg-rdc-secondary border-rdc-border text-rdc-muted'
+                  ? 'bg-[var(--mep-ai-bg)] border-[var(--mep-ai-border)] text-[var(--mep-ai-text)]'
+                  : 'bg-[var(--mep-bg)] border-[var(--mep-border)] text-[var(--mep-text-muted)]'
               }`}
             >
               <div className="flex items-center justify-between mb-1">
                 <span className="font-bold flex items-center gap-1.5">
-                  <span className={`w-2 h-2 rounded-full ${accesoAnticipado ? 'bg-purple-400' : 'bg-gray-500'}`} />
+                  <span className={`w-2 h-2 rounded-full ${accesoAnticipado ? 'bg-[var(--mep-accent)]' : 'bg-[var(--mep-text-muted)]'}`} />
                   Acceso Anticipado
                 </span>
-                <Zap className="w-4 h-4 text-purple-400" />
+                <Zap className="w-4 h-4 text-[var(--mep-accent)]" />
               </div>
               <p className="text-[11px] leading-tight opacity-80">
                 Solo mecenas de Patreon o pase de creador.

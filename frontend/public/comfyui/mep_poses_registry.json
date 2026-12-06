@@ -1,0 +1,276 @@
+﻿{
+  "vertical": [
+    {
+      "id": "pose_v01",
+      "label": "v01 De pie heroico",
+      "file": "pose_v01.jpg",
+      "comfy_path": "mep_poses/pose_v01.jpg",
+      "preview_url": "/assets/poses/pose_v01.jpg",
+      "width": 832,
+      "height": 1216
+    },
+    {
+      "id": "pose_v02",
+      "label": "v02 Caminando frontal",
+      "file": "pose_v02.jpg",
+      "comfy_path": "mep_poses/pose_v02.jpg",
+      "preview_url": "/assets/poses/pose_v02.jpg",
+      "width": 832,
+      "height": 1216
+    },
+    {
+      "id": "pose_v03",
+      "label": "v03 Carrera frontal",
+      "file": "pose_v03.jpg",
+      "comfy_path": "mep_poses/pose_v03.jpg",
+      "preview_url": "/assets/poses/pose_v03.jpg",
+      "width": 832,
+      "height": 1216
+    },
+    {
+      "id": "pose_v04",
+      "label": "v04 Salto acrobático",
+      "file": "pose_v04.jpg",
+      "comfy_path": "mep_poses/pose_v04.jpg",
+      "preview_url": "/assets/poses/pose_v04.jpg",
+      "width": 832,
+      "height": 1216
+    },
+    {
+      "id": "pose_v05",
+      "label": "v05 Puñetazo frontal",
+      "file": "pose_v05.jpg",
+      "comfy_path": "mep_poses/pose_v05.jpg",
+      "preview_url": "/assets/poses/pose_v05.jpg",
+      "width": 832,
+      "height": 1216
+    },
+    {
+      "id": "pose_v06",
+      "label": "v06 Patada alta lateral",
+      "file": "pose_v06.jpg",
+      "comfy_path": "mep_poses/pose_v06.jpg",
+      "preview_url": "/assets/poses/pose_v06.jpg",
+      "width": 832,
+      "height": 1216
+    },
+    {
+      "id": "pose_v07",
+      "label": "v07 Corte con espada",
+      "file": "pose_v07.jpg",
+      "comfy_path": "mep_poses/pose_v07.jpg",
+      "preview_url": "/assets/poses/pose_v07.jpg",
+      "width": 832,
+      "height": 1216
+    },
+    {
+      "id": "pose_v08",
+      "label": "v08 Sigilo agachado",
+      "file": "pose_v08.jpg",
+      "comfy_path": "mep_poses/pose_v08.jpg",
+      "preview_url": "/assets/poses/pose_v08.jpg",
+      "width": 832,
+      "height": 1216
+    },
+    {
+      "id": "pose_v09",
+      "label": "v09 Sentado pensativo",
+      "file": "pose_v09.jpg",
+      "comfy_path": "mep_poses/pose_v09.jpg",
+      "preview_url": "/assets/poses/pose_v09.jpg",
+      "width": 832,
+      "height": 1216
+    },
+    {
+      "id": "pose_v10",
+      "label": "v10 Arrodillado derrota",
+      "file": "pose_v10.jpg",
+      "comfy_path": "mep_poses/pose_v10.jpg",
+      "preview_url": "/assets/poses/pose_v10.jpg",
+      "width": 832,
+      "height": 1216
+    },
+    {
+      "id": "pose_v11",
+      "label": "v11 Contrapicado heroico",
+      "file": "pose_v11.jpg",
+      "comfy_path": "mep_poses/pose_v11.jpg",
+      "preview_url": "/assets/poses/pose_v11.jpg",
+      "width": 832,
+      "height": 1216
+    },
+    {
+      "id": "pose_v12",
+      "label": "v12 Picado vulnerable",
+      "file": "pose_v12.jpg",
+      "comfy_path": "mep_poses/pose_v12.jpg",
+      "preview_url": "/assets/poses/pose_v12.jpg",
+      "width": 832,
+      "height": 1216
+    },
+    {
+      "id": "pose_v13",
+      "label": "v13 Entrega de objeto (2)",
+      "file": "pose_v13.jpg",
+      "comfy_path": "mep_poses/pose_v13.jpg",
+      "preview_url": "/assets/poses/pose_v13.jpg",
+      "width": 832,
+      "height": 1216
+    },
+    {
+      "id": "pose_v14",
+      "label": "v14 Espalda con espalda (2)",
+      "file": "pose_v14.jpg",
+      "comfy_path": "mep_poses/pose_v14.jpg",
+      "preview_url": "/assets/poses/pose_v14.jpg",
+      "width": 832,
+      "height": 1216
+    },
+    {
+      "id": "pose_v15",
+      "label": "v15 Confrontación cara a cara (2)",
+      "file": "pose_v15.jpg",
+      "comfy_path": "mep_poses/pose_v15.jpg",
+      "preview_url": "/assets/poses/pose_v15.jpg",
+      "width": 832,
+      "height": 1216
+    }
+  ],
+  "horizontal": [
+    {
+      "id": "pose_h01",
+      "label": "h01 Duelo de armas (2)",
+      "file": "pose_h01.jpg",
+      "comfy_path": "mep_poses/pose_h01.jpg",
+      "preview_url": "/assets/poses/pose_h01.jpg",
+      "width": 1152,
+      "height": 896
+    },
+    {
+      "id": "pose_h02",
+      "label": "h02 Impacto de puñetazo (2)",
+      "file": "pose_h02.jpg",
+      "comfy_path": "mep_poses/pose_h02.jpg",
+      "preview_url": "/assets/poses/pose_h02.jpg",
+      "width": 1152,
+      "height": 896
+    },
+    {
+      "id": "pose_h03",
+      "label": "h03 Patada voladora (2)",
+      "file": "pose_h03.jpg",
+      "comfy_path": "mep_poses/pose_h03.jpg",
+      "preview_url": "/assets/poses/pose_h03.jpg",
+      "width": 1152,
+      "height": 896
+    },
+    {
+      "id": "pose_h04",
+      "label": "h04 Persecución corriendo (2)",
+      "file": "pose_h04.jpg",
+      "comfy_path": "mep_poses/pose_h04.jpg",
+      "preview_url": "/assets/poses/pose_h04.jpg",
+      "width": 1152,
+      "height": 896
+    },
+    {
+      "id": "pose_h05",
+      "label": "h05 Emboscada trasera (2)",
+      "file": "pose_h05.jpg",
+      "comfy_path": "mep_poses/pose_h05.jpg",
+      "preview_url": "/assets/poses/pose_h05.jpg",
+      "width": 1152,
+      "height": 896
+    },
+    {
+      "id": "pose_h06",
+      "label": "h06 Caminando en diálogo (2)",
+      "file": "pose_h06.jpg",
+      "comfy_path": "mep_poses/pose_h06.jpg",
+      "preview_url": "/assets/poses/pose_h06.jpg",
+      "width": 1152,
+      "height": 896
+    },
+    {
+      "id": "pose_h07",
+      "label": "h07 Diálogo en mesa (2)",
+      "file": "pose_h07.jpg",
+      "comfy_path": "mep_poses/pose_h07.jpg",
+      "preview_url": "/assets/poses/pose_h07.jpg",
+      "width": 1152,
+      "height": 896
+    },
+    {
+      "id": "pose_h08",
+      "label": "h08 Dominación sobre caído (2)",
+      "file": "pose_h08.jpg",
+      "comfy_path": "mep_poses/pose_h08.jpg",
+      "preview_url": "/assets/poses/pose_h08.jpg",
+      "width": 1152,
+      "height": 896
+    },
+    {
+      "id": "pose_h09",
+      "label": "h09 Formación heroica (3)",
+      "file": "pose_h09.jpg",
+      "comfy_path": "mep_poses/pose_h09.jpg",
+      "preview_url": "/assets/poses/pose_h09.jpg",
+      "width": 1152,
+      "height": 896
+    },
+    {
+      "id": "pose_h10",
+      "label": "h10 Grupo caminando (4)",
+      "file": "pose_h10.jpg",
+      "comfy_path": "mep_poses/pose_h10.jpg",
+      "preview_url": "/assets/poses/pose_h10.jpg",
+      "width": 1152,
+      "height": 896
+    },
+    {
+      "id": "pose_h11",
+      "label": "h11 Grupo en mesa (3)",
+      "file": "pose_h11.jpg",
+      "comfy_path": "mep_poses/pose_h11.jpg",
+      "preview_url": "/assets/poses/pose_h11.jpg",
+      "width": 1152,
+      "height": 896
+    },
+    {
+      "id": "pose_h12",
+      "label": "h12 Combate 2 vs 2 (4)",
+      "file": "pose_h12.jpg",
+      "comfy_path": "mep_poses/pose_h12.jpg",
+      "preview_url": "/assets/poses/pose_h12.jpg",
+      "width": 1152,
+      "height": 896
+    },
+    {
+      "id": "pose_h13",
+      "label": "h13 Cenital desde arriba",
+      "file": "pose_h13.jpg",
+      "comfy_path": "mep_poses/pose_h13.jpg",
+      "preview_url": "/assets/poses/pose_h13.jpg",
+      "width": 1152,
+      "height": 896
+    },
+    {
+      "id": "pose_h14",
+      "label": "h14 Esquiva holandesa",
+      "file": "pose_h14.jpg",
+      "comfy_path": "mep_poses/pose_h14.jpg",
+      "preview_url": "/assets/poses/pose_h14.jpg",
+      "width": 1152,
+      "height": 896
+    },
+    {
+      "id": "pose_h15",
+      "label": "h15 De espaldas al horizonte",
+      "file": "pose_h15.jpg",
+      "comfy_path": "mep_poses/pose_h15.jpg",
+      "preview_url": "/assets/poses/pose_h15.jpg",
+      "width": 1152,
+      "height": 896
+    }
+  ]
+}
