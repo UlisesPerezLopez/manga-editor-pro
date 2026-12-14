@@ -33,12 +33,14 @@ async def ai_test_chat(datos: Optional[ChatTestRequest] = None):
     json_mode = datos.json_mode if datos else False
     provider_label = "ollama-local" if get_ai_provider_mode() == "local" else "FreeLLMAPI"
 
+    timeout_test = float(os.getenv("AI_TEST_CHAT_TIMEOUT", "10.0"))
     try:
         respuesta = generar_texto_guion(
             prompt=prompt,
             system_prompt=system_prompt,
             json_mode=json_mode,
-            model=model
+            model=model,
+            timeout=timeout_test,
         )
         return {
             "status": "ok",

@@ -7,7 +7,8 @@
     "color_palette": "Bright saturated anime tones, warm orange, cobalt blue, vivid yellow, turquoise highlights, clean paper whites",
     "anatomy_acting": "Muscular athletic proportions, expressive triangular noses, fierce determined eyes with dark pupils, dynamic low-center martial arts poses",
     "atmosphere_backgrounds": "Vast desert wastelands, rounded limestone mountains, shattered dirt craters, high-contrast open sunny skies",
-    "prompt_tokens": "classic 1990s shonen action manga art style, crisp confident G-pen inking, bold clean lineart, vibrant flat cel shading, high contrast black and white inks, dynamic comic composition"
+    "prompt_tokens": "1990s (style), retro artstyle, cel animation, classic shonen anime, bold lineart, cel shading, soft film grain",
+    "negative_tokens": "modern anime, 2020s style, manhwa, webtoon, glossy digital shading, western comic book, heavy black crosshatching, thick ink shadows, semi-realistic oil painting, 3d render, giant floating head, disembodied head in sky, montage, double exposure, split panel, diagonal split, black divider bar, multiple views"
   },
   "fantasia_oscura": {
     "nombre_oficial": "Fantasía Oscura",
@@ -17,7 +18,8 @@
     "color_palette": "Stark monochrome black and white, heavy graphite grays, selective crimson blood red accents if colored",
     "anatomy_acting": "Grounded muscular anatomical realism, battle-scarred weathered faces, intense strained grimaces, heavy metal armor textures",
     "atmosphere_backgrounds": "Grim medieval battlefield, towering gothic stone fortresses, stormy dark skies, visceral atmospheric despair",
-    "prompt_tokens": "masterpiece dark fantasy seinen manga art style, ultra-detailed fine G-pen inking, intricate micro cross-hatching shading, stark solid black contrasts, gritty medieval ink atmosphere"
+    "prompt_tokens": "masterpiece dark fantasy seinen manga art style, ultra-detailed fine G-pen inking, intricate micro cross-hatching shading, stark solid black contrasts, gritty medieval ink atmosphere",
+    "negative_tokens": "pastel colors, bright cheerful cartoon, chibi, soft airbrushed digital painting, 3d render, flat kids comic"
   },
   "cyberpunk_209X": {
     "nombre_oficial": "Cyberpunk 209X",
@@ -27,7 +29,8 @@
     "color_palette": "Desaturated industrial grays, muted olive and slate, high-contrast neon cyan, toxic amber, and holographic magenta",
     "anatomy_acting": "Realistic human proportions, intricate cybernetic augmentations with visible wires and hydraulic joints, stoic hardboiled expressions",
     "atmosphere_backgrounds": "Towering futuristic megacity, dense web of exposed conduits and pipes, rain-slicked asphalt, neon sign reflections",
-    "prompt_tokens": "classic 1980s cyberpunk sci-fi manga art style, architectural drafting linework, dense technical ink detail, solid ink blacks, authentic halftone dot screentone shading"
+    "prompt_tokens": "1980s (style), retro artstyle, cel animation, vintage cyberpunk anime, technical linework, halftone shading, soft film grain",
+    "negative_tokens": "modern anime, 2020s style, manhwa, webtoon, glossy digital shading, medieval fantasy, soft watercolor pastel, painterly oil art, western superhero comic, generic 3d cgi, giant floating head, disembodied head in sky, montage, double exposure, split panel, diagonal split, black divider bar, multiple views"
   },
   "anime_pastoral": {
     "nombre_oficial": "Anime Pastoral - Ghibli",
@@ -37,7 +40,8 @@
     "color_palette": "Lush moss greens, cerulean skies, earthy terracotta, warm cream whites, peaceful pastoral warmth",
     "anatomy_acting": "Charming grounded character anatomy, expressive button noses, honest warm smiles, determined youthful posture",
     "atmosphere_backgrounds": "Lush rolling hills, ancient mossy stone ruins, blooming wildflowers, billowing summer cumulus clouds",
-    "prompt_tokens": "classic hand-drawn pastoral anime art style, soft organic brown-ink lineart, layered gouache painted aesthetic, warm sunlit atmosphere, gentle nostalgic traditional cel art"
+    "prompt_tokens": "classic hand-drawn pastoral anime art style, soft organic brown-ink lineart, layered gouache painted aesthetic, warm sunlit atmosphere, gentle nostalgic traditional cel art",
+    "negative_tokens": "western comic book, heavy black crosshatching, thick ink shadows, semi-realistic oil painting, 3d render"
   },
   "mecha_clasico": {
     "nombre_oficial": "Mecha Clásico",
@@ -47,7 +51,8 @@
     "color_palette": "Striking robotic hues, royal purple, luminous neon green, crimson red, gunmetal gray, industrial yellow",
     "anatomy_acting": "Towering robotic proportions, organic muscular armor curves, heavy ground-shaking stance, ready-for-launch tension",
     "atmosphere_backgrounds": "Subterranean launch facility, hydraulic gantries, steam exhaust plumes, futuristic red ocean shorelines",
-    "prompt_tokens": "classic 1990s mecha anime art style, sharp geometric mechanical linework, hard metallic specular highlights, bold industrial inking, high-contrast cel shading"
+    "prompt_tokens": "1990s (style), retro artstyle, cel animation, vintage mecha anime, metallic cel shading, soft film grain",
+    "negative_tokens": "modern anime, 2020s style, manhwa, webtoon, glossy digital shading, soft painterly digital art, medieval fantasy, western comic book crosshatching, photorealistic 3d cgi, giant floating head, disembodied head in sky, montage, double exposure, split panel, diagonal split, black divider bar, multiple views"
   },
   "gotico_vampirico": {
     "nombre_oficial": "Gótico Vampírico",
@@ -57,7 +62,8 @@
     "color_palette": "Deep void black, blood crimson red, antique brass gold, ghostly pale moonlight silver",
     "anatomy_acting": "Lanky tall demonic silhouettes, gigantic manic grins with needle-sharp teeth, glowing round spectacles, billowing trench coats",
     "atmosphere_backgrounds": "Burning Victorian London streets, silhouette crucifixes, flying bat swarms, dense cemetery fog under a blood moon",
-    "prompt_tokens": "dark gothic action manga art style, massive solid pitch-black ink pools, aggressive jagged brush strokes, harsh rim lighting, deep crimson red accents, dramatic chiaroscuro"
+    "prompt_tokens": "dark gothic action manga art style, massive solid pitch-black ink pools, aggressive jagged brush strokes, harsh rim lighting, deep crimson red accents, dramatic chiaroscuro",
+    "negative_tokens": "soft painterly digital art, pastel colors, warm sunset lighting, bright cheerful colors, western superhero comic, flat generic 3d render, monochrome greyscale without red accents"
   },
   "jidaigeki_samurai": {
     "nombre_oficial": "Jidaigeki Samurai",
@@ -67,7 +73,8 @@
     "color_palette": "Earthy Edo-period tones, indigo blue, cherry blossom pink, bamboo green, faded paper parchment, flash of red blood",
     "anatomy_acting": "Disciplined athletic martial postures, intense focused gazes, windblown hair, fast low sword-drawing stances",
     "atmosphere_backgrounds": "Dense bamboo groves, rustic wooden dojos, cherry blossom petals drifting across moonlit courtyards",
-    "prompt_tokens": "historical jidaigeki manga art style, expressive dry-brush sumi-e inking, spontaneous ink wash shading, fine traditional cross-hatching, earthy Edo-period palette"
+    "prompt_tokens": "historical jidaigeki manga art style, expressive dry-brush sumi-e inking, spontaneous ink wash shading, fine traditional cross-hatching, earthy Edo-period palette",
+    "negative_tokens": "modern glossy anime cel shading, neon cyberpunk colors, western superhero comic, photorealistic 3d render"
   },
   "shojo_mistico": {
     "nombre_oficial": "Shōjo Místico",
@@ -77,7 +84,8 @@
     "color_palette": "Pastel magical palette, lavender, rose pink, gold leaf accents, dreamy soft-focus luminescence",
     "anatomy_acting": "Slender elongated limbs, large luminous expressive eyes with multi-layered star highlights, flowing gravity-defying hair",
     "atmosphere_backgrounds": "Magical ethereal backgrounds, glowing feathers, floating ribbons, stained glass motifs, twilight skies",
-    "prompt_tokens": "ethereal classic shojo manga illustration style, delicate flowing featherweight lineart, decorative soft screentones, pastel luminous palette, subtle floral light accents"
+    "prompt_tokens": "1990s (style), retro artstyle, cel animation, classic shojo anime, delicate lineart, pastel palette, soft film grain",
+    "negative_tokens": "modern anime, 2020s style, manhwa, webtoon, glossy digital shading, western comic book, heavy black crosshatching, thick ink shadows, semi-realistic oil painting, 3d render, giant floating head, disembodied head in sky, montage, double exposure, split panel, diagonal split, black divider bar, multiple views"
   },
   "seinen_psicologico": {
     "nombre_oficial": "Seinen Psicológico",
@@ -87,7 +95,8 @@
     "color_palette": "Muted psychological tones, sepia-tinted paper, desaturated cold blues, institutional gray, sharp white highlights",
     "anatomy_acting": "Grounded lifelike human anatomy, intense calculating stares, subtle smirk, trembling nervous fingers, tense postures",
     "atmosphere_backgrounds": "Cold interrogation rooms, cluttered detective offices, dimly lit European streets under rain, oppressive shadows",
-    "prompt_tokens": "psychological thriller seinen manga art style, meticulous realistic fine dip-pen inking, subtle fine-gauge screentones, dramatic noir shadow contrast, muted desaturated palette"
+    "prompt_tokens": "psychological thriller seinen manga art style, meticulous realistic fine dip-pen inking, subtle fine-gauge screentones, dramatic noir shadow contrast, muted desaturated palette",
+    "negative_tokens": "bright candy colors, chibi cartoon, soft painterly oil art, western superhero comic, 3d cgi render"
   },
   "cosmos_mitologico": {
     "nombre_oficial": "Cosmos Mitológico",
@@ -97,7 +106,8 @@
     "color_palette": "Polished metallic gold, celestial bronze, deep galaxy navy blue, nebula purples, fiery cosmic auras",
     "anatomy_acting": "Heroic slender proportions, graceful fighting stances with arms crossed or open, expressive eyes full of burning spirit",
     "atmosphere_backgrounds": "Ancient Greek marble temple ruins, deep starry cosmos with glowing constellations, swirling cosmic nebula dust",
-    "prompt_tokens": "classic 1980s heroic anime manga art style, sharp angular retro linework, high-sheen metallic chrome reflections, starry cosmic glow highlights, dramatic cel shading"
+    "prompt_tokens": "1980s (style), retro artstyle, cel animation, hand-painted cel shading, vintage heroic anime, starry cosmic night palette, metallic armor sheen",
+    "negative_tokens": "modern anime, 2020s style, manhwa, webtoon, digital airbrush painting, glossy neon shading, cyberpunk, mecha helmet covering face, solo leveling style, modern high-contrast digital art, western comic book, heavy black crosshatching, thick ink shadows, semi-realistic oil painting, 3d render, giant floating head, disembodied head in sky, montage, double exposure, split panel, diagonal split, black divider bar, multiple views"
   },
   "belleza_melancolica": {
     "nombre_oficial": "Belleza Melancólica",
@@ -107,7 +117,8 @@
     "color_palette": "Warm golden hour hues, emerald green, royal navy blue, pristine ivory lace, soft amber sunset lighting",
     "anatomy_acting": "Graceful porcelain-like facial features, expressive melancholic sapphire eyes, mechanical prosthetic hands, poignant emotional acting",
     "atmosphere_backgrounds": "Victorian European cobblestone streets, sun-drenched coastal vistas, ornate postal offices with antique typewriters",
-    "prompt_tokens": "ultra-detailed cinematic anime illustration style, delicate clean lineart, warm golden hour rim lighting, soft luminous gradients, rich textile shading"
+    "prompt_tokens": "ultra-detailed cinematic Japanese anime illustration style, delicate clean lineart, warm golden hour rim lighting, soft luminous gradients, rich textile shading",
+    "negative_tokens": "western comic book, heavy black crosshatching, thick ink shadows, semi-realistic oil painting, 3d render"
   },
   "isekai_fantasia": {
     "nombre_oficial": "Isekai Fantasía",
@@ -117,7 +128,8 @@
     "color_palette": "Refreshing fantasy palette, pastel sky blue, forest green, warm wood tones, luminescent magical white and gold",
     "anatomy_acting": "Subtle expressive acting, calm timeless expressions on elves, determined traveling postures, detailed fantasy garments",
     "atmosphere_backgrounds": "Sunlit medieval stone towns, serene wildflower fields, ancient fantasy dungeons with glowing mana crystals",
-    "prompt_tokens": "modern high fantasy manga illustration style, clean elegant digital lineart, soft cel shading, gentle natural lighting, refreshing fantasy color palette"
+    "prompt_tokens": "modern japanese anime style, clean crisp cel shading, thin uniform lineart, modern high fantasy manga illustration style, gentle natural lighting, refreshing fantasy color palette",
+    "negative_tokens": "western comic book, heavy black crosshatching, thick ink shadows, semi-realistic oil painting, 3d render"
   },
   "kodomo_aventura": {
     "nombre_oficial": "Kodomo Aventura",
@@ -127,17 +139,19 @@
     "color_palette": "Joyful candy palette, sunny lemon yellow, vibrant sky blue, grass green, cherry red, high brightness",
     "anatomy_acting": "Chubby endearing proportions, large circular heads, big twinkling oval eyes, wide happy grins, enthusiastic bounce",
     "atmosphere_backgrounds": "Stylized round rolling hills, clean suburban streets, blue skies with smiling fluffy white clouds",
-    "prompt_tokens": "classic Japanese kodomo adventure manga art style, thick friendly rounded black outlines, bright cheerful primary flat colors, clean minimal cel shading"
+    "prompt_tokens": "classic Japanese kodomo adventure anime art style, 1990s (style), retro artstyle, cel animation, vibrant anime cel shading, warm studio lighting, detailed anime illustration",
+    "negative_tokens": "modern anime, 2020s style, manhwa, webtoon, glossy digital shading, western comic book, heavy black crosshatching, thick ink shadows, semi-realistic oil painting, 3d render, giant floating head, disembodied head in sky, montage, double exposure, split panel, diagonal split, black divider bar, multiple views"
   },
   "mortadela_y_salchichon": {
-    "nombre_oficial": "Humor Bruguera / Mortadela y Salchichón",
-    "referencia_cultural": "Mortadelo y Filemón / Rompetechos (Francisco Ibáñez)",
-    "linework": "Thick bold black ink outlines, expressive dip-pen contouring, dynamic line weight with rounded endpoints",
-    "shading_technique": "Minimalist flat shading, solid black shadow blocks, exaggerated comic speed lines, motion dust clouds, slapstick impact stars",
-    "color_palette": "Saturated flat primary colors, bright yellow, warm red, grass green, cobalt blue, no digital gradients",
-    "anatomy_acting": "Exaggerated Spanish cartoon caricature proportions, big round bulbous noses, screaming open mouths with simplified comedy teeth, slapstick body language",
-    "atmosphere_backgrounds": "Lively European urban neighborhood, cluttered backgrounds with humorous background gags, bright sunny daylight",
-    "prompt_tokens": "classic 1970s Spanish humor comic book illustration, thick bold black dip-pen ink outlines, clean solid flat primary colors, minimalist flat shading, lively vintage European comic coloring"
+    "nombre_oficial": "Tebeo Satírico Ibérico",
+    "referencia_cultural": "Caricatura exagerada, tinta viva y humor costumbrista",
+    "linework": "Expressive black dip-pen ink linework, dynamic caricature contouring, lively variable line weight",
+    "shading_technique": "Warm textured gouache watercolor shading, lively ink crosshatching accents, slapstick motion lines and dust puffs",
+    "color_palette": "Warm Iberian comic watercolor palette, ochre, terracotta, crimson, sunlit yellow, cobalt blue",
+    "anatomy_acting": "Exaggerated European satirical caricature proportions, expressive noses and eyes, dynamic slapstick body language",
+    "atmosphere_backgrounds": "Lively Iberian urban neighborhoods, sunlit plazas, bustling markets and humorous background gags",
+    "prompt_tokens": "satira_iberica, Spanish satirical caricature comic art, expressive black ink linework, warm gouache watercolor",
+    "negative_tokens": "realistic proportions, handsome serious face, 1950s romance comic, flat vector clipart, anime, manga, 3d render, comic book title, magazine masthead, giant header lettering, logo, text, watermark, speech bubbles"
   },
   "superperez": {
     "nombre_oficial": "Superperez",
@@ -147,7 +161,8 @@
     "color_palette": "Bold Spanish comic album palette, bright superhero scarlet, canary yellow, denim blue, muted municipal office grays",
     "anatomy_acting": "Caricatured middle-aged hero anatomy, big black mustache, furrowed brow, awkward ungainly flying postures, comedic resignation",
     "atmosphere_backgrounds": "Detailed Barcelona urban streetscapes, crowded metro stations, retro-futuristic alien ships, tiny petiso creatures hiding in corners",
-    "prompt_tokens": "classic Spanish satirical comic art style, fluid expressive brush inking, clean comic hatching, vibrant flat album colors, vintage European comic printing"
+    "prompt_tokens": "classic Spanish satirical comic art style, fluid expressive brush inking, clean comic hatching, vibrant flat album colors, vintage European comic printing",
+    "negative_tokens": "japanese anime style, photorealistic, 3d render, soft airbrushed digital painting"
   },
   "el_capitan_rayo": {
     "nombre_oficial": "El Capitán Rayo",
@@ -157,7 +172,8 @@
     "color_palette": "Vintage European comic album tones, heraldic red and yellow, steel gray chainmail, earthy forest browns, antique paper tone",
     "anatomy_acting": "Athletic noble proportions, handsome determined jawline, confident smiling swashbuckler gaze, heroic lunging combat poses",
     "atmosphere_backgrounds": "Medieval fortress battlements, stormy Mediterranean seas, dense ancient oak forests, flags fluttering in wind",
-    "prompt_tokens": "vintage Spanish historical adventure comic art style, heroic classic dip-pen inking, dense fine-line directional cross-hatching, dramatic chiaroscuro shading, antique European album palette"
+    "prompt_tokens": "vintage Spanish historical adventure comic art style, heroic classic dip-pen inking, dense fine-line directional cross-hatching, dramatic chiaroscuro shading, antique European album palette",
+    "negative_tokens": "modern glossy anime, chibi, neon colors, flat vector art, 3d render"
   },
   "galos_y_druidas": {
     "nombre_oficial": "Galos y Druidas",
@@ -167,7 +183,8 @@
     "color_palette": "Rich Franco-Belgian album palette, forest green, warm ochre, tunic red, sky blue with white stripes, rich gold",
     "anatomy_acting": "Stout comical caricatured anatomy, huge bulbous noses, magnificent walrus mustaches, hilarious slapstick fight choreography",
     "atmosphere_backgrounds": "Lush ancient Gaul forest, thatched-roof village huts, wooden palisades, steaming magic potion cauldrons",
-    "prompt_tokens": "classic Franco-Belgian comic album art style, lively elastic brush-pen inking, variable contour weight, vibrant volumetric gouache coloring, warm European comic illustration"
+    "prompt_tokens": "classic Franco-Belgian comic album art style, lively elastic brush-pen inking, variable contour weight, vibrant volumetric gouache coloring, warm European comic illustration",
+    "negative_tokens": "japanese anime style, dark gritty noir, photorealistic 3d cgi, heavy black horror crosshatching"
   },
   "franco_belga": {
     "nombre_oficial": "Franco-Belga / Línea Clara",
@@ -177,7 +194,8 @@
     "color_palette": "Harmonious European matte color palette, soft gouache flat fills, olive green, warm beige, sky blue, muted mustard",
     "anatomy_acting": "Clean readable character silhouettes, minimalist expressive dot eyes, dignified pantomime acting, crisp readable postures",
     "atmosphere_backgrounds": "Meticulously documented architectural environments, vintage locomotives, period furniture drawn with technical precision",
-    "prompt_tokens": "Franco-Belgian Bande Dessinee Ligne Claire art style, pristine uniform monoline black inking, zero gradients, zero hatching, clean flat matte gouache colors, crisp European album aesthetic"
+    "prompt_tokens": "Franco-Belgian Bande Dessinee Ligne Claire art style, pristine uniform monoline black inking, zero gradients, zero hatching, clean flat matte gouache colors, crisp European album aesthetic",
+    "negative_tokens": "heavy crosshatching, airbrushed gradients, painterly oil textures, japanese anime eyes, 3d render, dark gritty shadows"
   },
   "indie_underground": {
     "nombre_oficial": "Indie Underground",
@@ -187,7 +205,8 @@
     "color_palette": "Muted melancholic newsprint colors, dirty mustard, faded turquoise, dingy olive, nicotine-stained paper tone",
     "anatomy_acting": "Unconventional anti-heroic anatomy, slouching neurotic body language, deadpan unbothered facial expressions, realistic awkwardness",
     "atmosphere_backgrounds": "Decaying suburban strip malls, cluttered bohemian bedrooms with coffee mugs and vinyls, quiet diner booths",
-    "prompt_tokens": "indie graphic novel art style, raw organic dip-pen cross-hatching and stippling, gritty textured ink washes, muted vintage newsprint color palette, hand-drawn underground comic feel"
+    "prompt_tokens": "indie graphic novel art style, raw organic dip-pen cross-hatching and stippling, gritty textured ink washes, muted vintage newsprint color palette, hand-drawn underground comic feel",
+    "negative_tokens": "glossy modern anime, polished 3d cgi, airbrushed digital painting, bright neon superhero colors"
   },
   "hero_vintage_modern": {
     "nombre_oficial": "Hero Vintage & Modern",
@@ -197,7 +216,8 @@
     "color_palette": "Vibrant superhero palette, spider-red, royal cobalt blue, electric mutant yellow, deep night shadows",
     "anatomy_acting": "Extreme foreshortened athletic anatomy, acrobatic contortions leaping toward camera, expressive dynamic mask lenses",
     "atmosphere_backgrounds": "Dramatic New York skyscraper rooftops, gothic gargoyles, tangled suspension bridge cables, city night skyline",
-    "prompt_tokens": "classic American bronze-age comic book art style, bold dynamic brush inking, razor-sharp contour feathering, intricate cross-hatching, deep ink shadow planes, dramatic rim lighting"
+    "prompt_tokens": "classic American bronze-age comic book art style, bold dynamic brush inking, razor-sharp contour feathering, intricate cross-hatching, deep ink shadow planes, dramatic rim lighting",
+    "negative_tokens": "japanese chibi anime, soft watercolor pastel, flat vector clipart, photorealistic 3d render"
   },
   "vigilante_nocturno": {
     "nombre_oficial": "Vigilante Nocturno",
@@ -207,7 +227,8 @@
     "color_palette": "Noir monochromatic base, midnight charcoal, cold slate blue, toxic sewer green, flash of yellow utility belt",
     "anatomy_acting": "Imposing muscular silhouette, square determined jaw, scalloped bat-cape billowing like wings, brooding predatory stance",
     "atmosphere_backgrounds": "Dark gothic Gotham alleyways, torrential rain cutting through searchlight beams, steam rising from manholes",
-    "prompt_tokens": "gritty noir detective comic art style, heavy solid pitch-black India ink shadows, razor-sharp silhouette linework, high-contrast negative-space lighting, muted midnight slate palette"
+    "prompt_tokens": "gritty noir detective comic art style, heavy solid pitch-black India ink shadows, razor-sharp silhouette linework, high-contrast negative-space lighting, muted midnight slate palette",
+    "negative_tokens": "bright sunny daylight, pastel candy colors, soft cheerful anime, warm golden sunset, 3d cgi render"
   },
   "reloj_del_juicio": {
     "nombre_oficial": "Reloj del Juicio",
@@ -217,7 +238,8 @@
     "color_palette": "Iconic secondary color palette, rich purples, burnt oranges, mustard yellows, cold sickly greens, vintage newsprint feel",
     "anatomy_acting": "Grounded realistic human anatomy with realistic weight and age, stoic trench-coated detective postures, haunting calm expressions",
     "atmosphere_backgrounds": "Gritty 1980s New York streets, rain-drenched neon signposts, fallout shelter logos, ticking clock motifs",
-    "prompt_tokens": "classic 1980s realist graphic novel art style, disciplined clean monoline inking, subtle vintage halftone textures, muted secondary color palette, naturalistic shadow casting"
+    "prompt_tokens": "classic 1980s realist graphic novel art style, disciplined clean monoline inking, subtle vintage halftone textures, muted secondary color palette, naturalistic shadow casting",
+    "negative_tokens": "glossy modern anime, chibi proportions, soft painterly digital airbrush, 3d cgi render"
   },
   "heroe_miltru": {
     "nombre_oficial": "Héroe Miltru",
@@ -227,7 +249,8 @@
     "color_palette": "Bright saturated pop-superhero tones, canary yellow, sky blue, stark white, contrasted with intense visceral crimson",
     "anatomy_acting": "Powerful streamlined superhero anatomy, expressive youthful face under cowl, brutal supersonic flying momentum",
     "atmosphere_backgrounds": "Upper stratosphere over Earth, destroyed modern city skylines, shattered concrete craters, clear blue sunny skies",
-    "prompt_tokens": "modern dynamic American comic book art style, razor-clean bold digital ink lines, vibrant two-tone hard cel shading, crisp high-contrast flat color fills"
+    "prompt_tokens": "modern dynamic American comic book art style, razor-clean bold digital ink lines, vibrant two-tone hard cel shading, crisp high-contrast flat color fills",
+    "negative_tokens": "soft painterly oil art, blurred watercolor, photorealistic 3d cgi, heavy vintage newsprint grime"
   },
   "barabaros": {
     "nombre_oficial": "Espada y Brujería Salvaje",
@@ -237,7 +260,8 @@
     "color_palette": "Savage earthy pulp palette, warm ochre, weathered bronze, crimson accents, bone white, torchlight amber",
     "anatomy_acting": "Dynamic heroic proportions, expressive gritty linework, rugged dramatic lighting",
     "atmosphere_backgrounds": "Ancient primeval ruins, weathered stone temples, torchlit caverns, dramatic storm skies",
-    "prompt_tokens": "classic 1970s sword and sorcery comic art, heavy expressive brush inking, dense directional cross-hatching, earthy pulp color palette, dramatic chiaroscuro"
+    "prompt_tokens": "classic 1970s sword and sorcery comic art, heavy expressive brush inking, dense directional cross-hatching, earthy pulp color palette, dramatic chiaroscuro",
+    "negative_tokens": "modern glossy anime, pastel colors, chibi cartoon, clean sterile 3d cgi, sci-fi neon"
   },
   "us_vintage": {
     "nombre_oficial": "US Vintage",
@@ -247,6 +271,7 @@
     "color_palette": "Vintage Golden Age 4-color process, cadmium red, lemon yellow, royal cobalt, visible aged newsprint texture",
     "anatomy_acting": "Monumental dynamic anatomy, clenched square fists, explosive charging momentum, heroic jaw-forward determination",
     "atmosphere_backgrounds": "Secret WWII military bunkers, giant cosmic monoliths, explosive energy burst fields with cosmic dots",
-    "prompt_tokens": "classic 1960s Golden Age comic book art style, bold explosive brush inking, dramatic blocky ink shadows, visible vintage 4-color Ben-Day halftone print texture, aged pulp paper tone"
+    "prompt_tokens": "classic 1960s Golden Age comic book art style, bold explosive brush inking, dramatic blocky ink shadows, visible vintage 4-color Ben-Day halftone print texture, aged pulp paper tone",
+    "negative_tokens": "modern glossy anime, soft airbrushed digital painting, photorealistic 3d render, dark monochrome noir"
   }
 }

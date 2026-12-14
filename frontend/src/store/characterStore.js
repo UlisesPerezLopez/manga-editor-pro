@@ -13,6 +13,7 @@ const useCharacterStore = create((set, get) => ({
   cargando: false,
   guardando: false,
   generandoAvatar: false,
+  subiendoRetrato: false,
   calibrandoAdnId: null,
   error: null,
 
@@ -121,6 +122,38 @@ const useCharacterStore = create((set, get) => ({
     }
   },
 
+  subirRetrato: async (idPersonaje, archivo) => {
+    set({ subiendoRetrato: true, error: null })
+    try {
+      const formData = new FormData()
+      formData.append('file', archivo)
+      const r = await charactersAPI.subirRetrato(idPersonaje, formData)
+      const data = r?.data || {}
+      const actualizado = data?.personaje
+      const nuevaUrl = data?.avatar_url || data?.portrait_url || actualizado?.avatar_url
+      if (actualizado || nuevaUrl) {
+        set(state => ({
+          personajes: state.personajes.map(p =>
+            p.id === idPersonaje
+              ? (actualizado ? { ...p, ...actualizado } : { ...p, avatar_url: nuevaUrl })
+              : p
+          ),
+          personajeEditando: state.personajeEditando?.id === idPersonaje
+            ? (actualizado ? { ...state.personajeEditando, ...actualizado } : { ...state.personajeEditando, avatar_url: nuevaUrl })
+            : state.personajeEditando,
+          subiendoRetrato: false,
+        }))
+      } else {
+        set({ subiendoRetrato: false })
+      }
+      return { exito: true, data }
+    } catch (e) {
+      const msg = e.response?.data?.detail || e.message || 'Error al subir retrato externo'
+      set({ error: msg, subiendoRetrato: false })
+      return { exito: false, error: msg }
+    }
+  },
+
   importarPersonajesDelGuion: async (idProyecto, datos = {}) => {
     set({ cargando: true, error: null })
     try {
@@ -180,7 +213,7 @@ const useCharacterStore = create((set, get) => ({
       }
       return { exito: true, data }
     } catch (e) {
-      const msg = e.response?.data?.detail || e.message || 'Error al calibrar ADN con Gemini Visión'
+      const msg = e.response?.data?.detail || e.message || 'Error al calibrar ADN con Visión IA'
       set({ error: msg, calibrandoAdnId: null })
       return { exito: false, error: msg }
     }

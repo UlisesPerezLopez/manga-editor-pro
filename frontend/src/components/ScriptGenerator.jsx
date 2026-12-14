@@ -51,6 +51,101 @@ import {
   obtenerGeneroPorEstilo
 } from '../data/flashIdeas'
 
+const _MAPA_PLANOS_UI = {
+  'gran plano general': 'Gran plano general',
+  'plano panoramico': 'Gran plano general',
+  'plano panorámico': 'Gran plano general',
+  'plano general': 'Plano general',
+  'plano entero': 'Plano entero',
+  'plano americano': 'Plano americano',
+  'plano medio': 'Plano medio',
+  'plano medio corto': 'Plano medio corto',
+  'primer plano': 'Primer plano',
+  'primerisimo primer plano': 'Primerísimo primer plano',
+  'primerísimo primer plano': 'Primerísimo primer plano',
+  'plano detalle': 'Plano detalle',
+  'picado': 'Picado',
+  'plano picado': 'Picado',
+  'contrapicado': 'Contrapicado',
+  'plano contrapicado': 'Contrapicado',
+  'plano cenital': 'Plano cenital',
+  'cenital': 'Plano cenital',
+  'plano nadir': 'Plano nadir',
+  'nadir': 'Plano nadir',
+  'plano holandes': 'Plano holandés',
+  'plano holandés': 'Plano holandés',
+  'plano holandés / aberrante': 'Plano holandés',
+  'plano holandes / aberrante': 'Plano holandés',
+}
+
+function normalizarPlanoUI(valor) {
+  const raw = String(valor || '').trim()
+  if (!raw) return 'Plano medio'
+  const clave = raw.toLowerCase().replace(/\s+/g, ' ')
+  if (_MAPA_PLANOS_UI[clave]) return _MAPA_PLANOS_UI[clave]
+  const encontrado = ANGULOS_CAMARA.find((a) => a.toLowerCase() === clave)
+  return encontrado || 'Plano medio'
+}
+
+const _PATRON_PREFIJO_PLANO_UI =
+  /^\s*(Gran plano general|Plano general|Plano entero|Plano americano|Plano medio corto|Plano medio|Primer[íi]simo primer plano|Primer plano|Plano detalle|Plano contrapicado|Contrapicado|Plano picado|Picado|Plano cenital|Plano nadir|Plano holand[ée]s(?:\s*\/\s*aberrante)?)\s*:\s*/i
+
+function extraerYNormalizarPlanoVinetaUI(vineta) {
+  if (!vineta || typeof vineta !== 'object') return vineta
+  const copia = { ...vineta }
+  const descOriginal = typeof copia.descripcion_visual === 'string' ? copia.descripcion_visual : ''
+  const planoActualRaw = copia.plano || copia.angulo_camara || ''
+  const planoActualNorm = planoActualRaw ? normalizarPlanoUI(planoActualRaw) : ''
+
+  let planoExtraido = ''
+  if (descOriginal) {
+    const match = descOriginal.match(_PATRON_PREFIJO_PLANO_UI)
+    if (match) {
+      planoExtraido = normalizarPlanoUI(match[1])
+      copia.descripcion_visual = descOriginal.slice(match[0].length).trim()
+    }
+  }
+
+  const esGenericoODistinto =
+    !planoActualNorm ||
+    planoActualNorm === 'Plano general' ||
+    planoActualNorm === 'Plano medio' ||
+    (planoExtraido && planoActualNorm !== planoExtraido)
+
+  const planoFinal = planoExtraido && esGenericoODistinto
+    ? planoExtraido
+    : (planoActualNorm || planoExtraido || 'Plano medio')
+
+  copia.plano = planoFinal
+  copia.angulo_camara = planoFinal
+  return copia
+}
+
+function normalizarGuionCapituloUI(guion) {
+  if (!guion || typeof guion !== 'object') return guion
+  const copia = { ...guion }
+  if (Array.isArray(copia.escenas)) {
+    copia.escenas = copia.escenas.map((esc) => {
+      if (!esc || typeof esc !== 'object' || !Array.isArray(esc.vinetas)) return esc
+      return {
+        ...esc,
+        vinetas: esc.vinetas.map(extraerYNormalizarPlanoVinetaUI),
+      }
+    })
+  }
+  return copia
+}
+
+function limpiarHtmlTexto(texto) {
+  if (typeof texto !== 'string') return ''
+  return texto
+    .replace(/<\/p>\s*<p[^>]*>/gi, '\n\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/?[^>]+>/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
+
 export default function ScriptGenerator({
   proyecto,
   onPersonajeCreado,
@@ -72,6 +167,7 @@ export default function ScriptGenerator({
     errorGuion,
     errorSinopsis,
     setGuionCapitulo,
+    setSinopsisGenerada,
     actualizarGuionCapitulo,
     actualizarSinopsisGenerada,
     actualizarProyecto
@@ -82,6 +178,8 @@ export default function ScriptGenerator({
   const [capituloActivoNum, setCapituloActivoNum] = useState(1)
   const [modo, setModo] = useState('sinopsis') // 'sinopsis' | 'capitulo'
   const [capitulosBD, setCapitulosBD] = useState([])
+  const [personajesBD, setPersonajesBD] = useState([])
+  const [bdHidratadaProyectoId, setBdHidratadaProyectoId] = useState(null)
   const [tituloCapitulo, setTituloCapitulo] = useState('')
   const [guionCapituloTexto, setGuionCapituloTexto] = useState('')
 
@@ -144,25 +242,73 @@ export default function ScriptGenerator({
     }
   })
 
-  // ─── Sugerencias Rápidas (Flash Ideas) ───────────────────────────────────────
-  const [flashPremisa, setFlashPremisa] = useState(() =>
-    obtenerIdeaPremisa(form.genero, form.tono)
-  )
-  const [flashCapitulo, setFlashCapitulo] = useState(() =>
-    obtenerIdeaCapitulo(capituloActivoNum || 1, form.num_capitulos)
-  )
+  // ─── Brújula Creativa / Asistente de Premisa ─────────────────────────────────
+  const [orientacionUsuario, setOrientacionUsuario] = useState('')
+  const [flashPremisa, setFlashPremisa] = useState('')
+  const [flashCapitulo, setFlashCapitulo] = useState('')
+  const [historialIdeasPremisa, setHistorialIdeasPremisa] = useState([])
+  const [historialIdeasCapitulo, setHistorialIdeasCapitulo] = useState([])
   const [flashPremisaAdoptada, setFlashPremisaAdoptada] = useState(false)
   const [flashCapituloAdoptado, setFlashCapituloAdoptado] = useState(false)
   const [generandoIdea, setGenerandoIdea] = useState(false)
+  const [generandoIdeaCapitulo, setGenerandoIdeaCapitulo] = useState(false)
+
+  // Limpiar orientación y propuestas al cambiar de proyecto activo
+  useEffect(() => {
+    setOrientacionUsuario('')
+    setFlashPremisa('')
+    setHistorialIdeasPremisa([])
+    setFlashPremisaAdoptada(false)
+  }, [proyecto?.id])
+
+  const estiloVisualActivo = useMemo(() => {
+    if (modoProyecto === 'aleatorio' && estiloSorteado?.id) return estiloSorteado.id
+    return proyecto?.estilo_visual || proyecto?.estilo_legendario || null
+  }, [modoProyecto, estiloSorteado?.id, proyecto?.estilo_visual, proyecto?.estilo_legendario])
 
   // ─── Estados de Persistencia & Feedback ─────────────────────────────────────
   const [guardandoSinopsis, setGuardandoSinopsis] = useState(false)
   const [sinopsisGuardadaExito, setSinopsisGuardadaExito] = useState(false)
   const [guardandoCapitulo, setGuardandoCapitulo] = useState(false)
   const [capituloGuardadoExito, setCapituloGuardadoExito] = useState(false)
+  const [bibliaTs, setBibliaTs] = useState(0)
+  const [capBibliaSeenTs, setCapBibliaSeenTs] = useState(0)
 
-  // ─── Estados de Edición In-Place para el Desglose Técnico ───────────────────
+  useEffect(() => {
+    if (!proyecto?.id) {
+      setBibliaTs(0)
+      setCapBibliaSeenTs(0)
+      return
+    }
+    try {
+      const bTs = Number(localStorage.getItem(`mep_biblia_ts_${proyecto.id}`) || 0)
+      const sTs = Number(localStorage.getItem(`mep_cap_biblia_seen_ts_${proyecto.id}`) || 0)
+      setBibliaTs(Number.isFinite(bTs) ? bTs : 0)
+      setCapBibliaSeenTs(Number.isFinite(sTs) ? sTs : 0)
+    } catch {
+      setBibliaTs(0)
+      setCapBibliaSeenTs(0)
+    }
+  }, [proyecto?.id, modo])
+
+  const marcarBibliaVistaEnCapitulo = () => {
+    if (!proyecto?.id) return
+    const ts = Math.max(bibliaTs, Date.now())
+    setCapBibliaSeenTs(ts)
+    try {
+      localStorage.setItem(`mep_cap_biblia_seen_ts_${proyecto.id}`, String(ts))
+    } catch {}
+  }
+
+  const sinopsisActualizadaParaCapitulo = bibliaTs > 0 && bibliaTs > capBibliaSeenTs
+
+  // ─── Estados de Edición In-Place para el Desglose Técnico y Biblia ──────────
   const [editandoSinopsisEpisodio, setEditandoSinopsisEpisodio] = useState(false)
+  const [editandoBibliaTextos, setEditandoBibliaTextos] = useState(false)
+  const [borradorContraportada, setBorradorContraportada] = useState('')
+  const [borradorMisterio, setBorradorMisterio] = useState('')
+  const [guardandoBibliaTextos, setGuardandoBibliaTextos] = useState(false)
+  const [bibliaTextosGuardados, setBibliaTextosGuardados] = useState(false)
   const [editandoPaginaIdx, setEditandoPaginaIdx] = useState(null)
   const [editandoVinetaKey, setEditandoVinetaKey] = useState(null)
   const [guardandoDesgloseBD, setGuardandoDesgloseBD] = useState(false)
@@ -209,8 +355,9 @@ export default function ScriptGenerator({
         num_capitulos: proyecto?.num_capitulos || prev.num_capitulos,
       }))
 
-      // Regenerar la idea rápida vinculada
-      setFlashPremisa(obtenerIdeaPremisa(generoVinculado, proyecto?.tono || form.tono))
+      // Limpiar propuesta previa al sincronizar estilo aleatorio
+      setFlashPremisa('')
+      setFlashPremisaAdoptada(false)
     } else if (proyecto) {
       setForm(prev => ({
         ...prev,
@@ -234,9 +381,8 @@ export default function ScriptGenerator({
       genero: nuevoGenero
     }))
 
-    // Regenerar sugerencia de idea rápida inmediatamente
-    const nuevaIdea = obtenerIdeaPremisa(nuevoGenero, form.tono, flashPremisa)
-    setFlashPremisa(nuevaIdea)
+    // Limpiar propuesta previa para que el usuario solicite una nueva acorde al estilo sorteado
+    setFlashPremisa('')
     setFlashPremisaAdoptada(false)
 
     // Persistir en base de datos si el proyecto existe
@@ -268,14 +414,15 @@ export default function ScriptGenerator({
             }
           }
           if (parsedGuion && typeof parsedGuion === 'object') {
+            const guionNormalizado = normalizarGuionCapituloUI(parsedGuion)
             const sinopsisSincronizada =
-              (parsedGuion.sinopsis || '').trim() ||
-              (parsedGuion.sinopsis_episodio || '').trim() ||
+              (guionNormalizado.sinopsis || '').trim() ||
+              (guionNormalizado.sinopsis_episodio || '').trim() ||
               (c.sinopsis || '').trim()
             setGuionCapitulo(
               c.numero,
               {
-                ...parsedGuion,
+                ...guionNormalizado,
                 sinopsis: sinopsisSincronizada,
               },
               proyecto.id
@@ -295,37 +442,222 @@ export default function ScriptGenerator({
     }
   }, [proyecto?.id, capituloActivoNum, setGuionCapitulo])
 
+  const cargarPersonajesBD = useCallback(async () => {
+    if (!proyecto?.id) {
+      setPersonajesBD([])
+      return
+    }
+    try {
+      const res = await charactersAPI.listar(proyecto.id)
+      setPersonajesBD(Array.isArray(res?.data) ? res.data : [])
+    } catch (err) {
+      console.warn('Error al listar personajes:', err)
+    }
+  }, [proyecto?.id])
+
   useEffect(() => {
     cargarCapitulos()
   }, [cargarCapitulos])
 
-  // Sincronizar idea flash al cambiar de género o tono
+  useEffect(() => {
+    setBdHidratadaProyectoId(null)
+    cargarPersonajesBD()
+  }, [cargarPersonajesBD])
+
+  const nombresPersonajesRegistrados = useMemo(
+    () =>
+      new Set(
+        (personajesBD || [])
+          .map((p) => String(p?.nombre || '').trim().toLowerCase())
+          .filter(Boolean)
+      ),
+    [personajesBD]
+  )
+
+  // Rehidratar Sinopsis y Arcos automáticamente desde BD al recargar o volver al proyecto
+  useEffect(() => {
+    if (!proyecto?.id) return
+    if (sinopsisGenerada && !sinopsisGenerada._rehidratadoDesdeBD) {
+      if (bdHidratadaProyectoId !== proyecto.id) {
+        setBdHidratadaProyectoId(proyecto.id)
+      }
+      return
+    }
+
+    let parsedGuion = null
+    if (proyecto.guion_json) {
+      try {
+        parsedGuion =
+          typeof proyecto.guion_json === 'string'
+            ? JSON.parse(proyecto.guion_json)
+            : proyecto.guion_json
+      } catch {
+        parsedGuion = null
+      }
+    }
+
+    const sinopsisTxt = limpiarHtmlTexto(
+      parsedGuion?.sinopsis_contraportada ||
+        parsedGuion?.sinopsis_general ||
+        proyecto.sinopsis ||
+        ''
+    )
+
+    const tieneDatosBD =
+      sinopsisTxt.length > 0 ||
+      capitulosBD.length > 0 ||
+      personajesBD.length > 0 ||
+      Boolean(parsedGuion && typeof parsedGuion === 'object')
+
+    if (!tieneDatosBD) return
+
+    const personajesSugeridosBase =
+      Array.isArray(parsedGuion?.personajes_sugeridos) && parsedGuion.personajes_sugeridos.length > 0
+        ? [...parsedGuion.personajes_sugeridos]
+        : []
+
+    const nombresEnLista = new Set(
+      personajesSugeridosBase.map((p) => String(p?.nombre || '').trim().toLowerCase()).filter(Boolean)
+    )
+    personajesBD.forEach((pBd) => {
+      const clave = String(pBd?.nombre || '').trim().toLowerCase()
+      if (!clave || nombresEnLista.has(clave)) return
+      nombresEnLista.add(clave)
+      personajesSugeridosBase.push({
+        nombre: pBd.nombre,
+        rol: pBd.rol || 'secundario',
+        descripcion_fisica: pBd.descripcion_fisica || '',
+        ropa_tipica: pBd.ropa_tipica || '',
+        vestimenta: pBd.ropa_tipica || '',
+        personalidad: pBd.personalidad || '',
+        motivacion: pBd.motivacion || '',
+      })
+    })
+
+    const capitulosRehidratados =
+      capitulosBD.length > 0
+        ? [...capitulosBD]
+            .sort((a, b) => Number(a.numero || 0) - Number(b.numero || 0))
+            .map((c) => ({
+              numero: c.numero,
+              titulo: limpiarHtmlTexto(c.titulo || `Capítulo ${c.numero}`),
+              gancho: limpiarHtmlTexto(c.sinopsis || ''),
+            }))
+        : Array.isArray(parsedGuion?.estructura_capitulos)
+          ? parsedGuion.estructura_capitulos.map((c, idx) => ({
+              ...c,
+              numero: c.numero || idx + 1,
+              titulo: limpiarHtmlTexto(c.titulo || `Capítulo ${idx + 1}`),
+              gancho: limpiarHtmlTexto(c.gancho || ''),
+            }))
+          : []
+
+    const misterioTxt = limpiarHtmlTexto(parsedGuion?.misterio_y_mundo || '')
+    const firmaNueva = `${proyecto.id}|${sinopsisTxt}|${misterioTxt}|${personajesSugeridosBase.length}|${capitulosRehidratados.length}`
+    if (sinopsisGenerada?._rehidratadoFirma === firmaNueva) {
+      return
+    }
+
+    setSinopsisGenerada({
+      ...(parsedGuion && typeof parsedGuion === 'object' ? parsedGuion : {}),
+      sinopsis_contraportada: sinopsisTxt || limpiarHtmlTexto(proyecto.premisa || ''),
+      personajes_sugeridos: personajesSugeridosBase,
+      estructura_capitulos: capitulosRehidratados,
+      _rehidratadoDesdeBD: true,
+      _rehidratadoFirma: firmaNueva,
+    })
+    setBdHidratadaProyectoId(proyecto.id)
+  }, [
+    proyecto?.id,
+    proyecto?.sinopsis,
+    proyecto?.premisa,
+    proyecto?.guion_json,
+    sinopsisGenerada,
+    capitulosBD,
+    personajesBD,
+    bdHidratadaProyectoId,
+    setSinopsisGenerada,
+  ])
+
+  // Proponer o variar premisa con la Brújula Creativa (Modo 1.1: Sinopsis y Arcos)
   const regenerarFlashPremisa = async () => {
     setGenerandoIdea(true)
+    const excluir = [...new Set([...historialIdeasPremisa, flashPremisa].filter(Boolean))].slice(-5)
+    const orientacionLimpia = String(orientacionUsuario || '').trim()
     try {
       const res = await generateAPI.generarFlashIdea({
         genre: form.genero || 'Shōnen / Aventura',
         tone: form.tono || 'Épico y emotivo',
-        language: i18n?.language || 'es'
+        language: i18n?.language || 'es',
+        modo: 'premisa',
+        id_proyecto: proyecto?.id || null,
+        estilo_visual: estiloVisualActivo,
+        titulo_proyecto: proyecto?.nombre || null,
+        orientacion_usuario: orientacionLimpia || null,
+        ideas_previas: excluir,
+        excluir_ideas: excluir,
       })
       if (res?.data?.idea) {
         setFlashPremisa(res.data.idea)
+        setHistorialIdeasPremisa(prev => [...new Set([...prev, flashPremisa, res.data.idea].filter(Boolean))].slice(-5))
         setFlashPremisaAdoptada(false)
         return
       }
     } catch (err) {
-      console.warn('Fallback local para flash idea:', err)
+      console.warn('Fallback local para asistente de premisa:', err)
     } finally {
       setGenerandoIdea(false)
     }
-    const nueva = obtenerIdeaPremisa(form.genero, form.tono, flashPremisa)
+    const nueva = orientacionLimpia
+      ? `${orientacionLimpia.replace(/[.!?]+$/, '')}. El choque entre sus motivaciones opuestas pondrá a prueba su relación en cada paso.`
+      : obtenerIdeaPremisa(form.genero, form.tono, flashPremisa)
     setFlashPremisa(nueva)
+    setHistorialIdeasPremisa(prev => [...new Set([...prev, flashPremisa, nueva].filter(Boolean))].slice(-5))
     setFlashPremisaAdoptada(false)
   }
 
-  const regenerarFlashCapitulo = (num = capituloActivoNum) => {
+  // Sincronizar idea flash de Capítulo (Modo 1.2: Continuidad real con Biblia Narrativa, solo bajo demanda)
+  const regenerarFlashCapitulo = async (num = capituloActivoNum, forzarIA = true) => {
+    if (!forzarIA) {
+      setFlashCapitulo('')
+      setFlashCapituloAdoptado(false)
+      return
+    }
+    if (!proyecto?.id) {
+      const nueva = obtenerIdeaCapitulo(num, form.num_capitulos, flashCapitulo)
+      setFlashCapitulo(nueva)
+      setFlashCapituloAdoptado(false)
+      return
+    }
+    setGenerandoIdeaCapitulo(true)
+    const excluir = [...new Set([...historialIdeasCapitulo, flashCapitulo].filter(Boolean))].slice(-5)
+    try {
+      const res = await generateAPI.generarFlashIdea({
+        genre: form.genero || 'Shōnen / Aventura',
+        tone: form.tono || 'Épico y emotivo',
+        language: i18n?.language || 'es',
+        modo: 'capitulo',
+        id_proyecto: proyecto.id,
+        capitulo_num: num,
+        estilo_visual: estiloVisualActivo,
+        titulo_proyecto: proyecto?.nombre || null,
+        ideas_previas: excluir,
+        excluir_ideas: excluir,
+      })
+      if (res?.data?.idea) {
+        setFlashCapitulo(res.data.idea)
+        setHistorialIdeasCapitulo(prev => [...new Set([...prev, flashCapitulo, res.data.idea].filter(Boolean))].slice(-5))
+        setFlashCapituloAdoptado(false)
+        return
+      }
+    } catch (err) {
+      console.warn('Fallback local para flash idea (capítulo):', err)
+    } finally {
+      setGenerandoIdeaCapitulo(false)
+    }
     const nueva = obtenerIdeaCapitulo(num, form.num_capitulos, flashCapitulo)
     setFlashCapitulo(nueva)
+    setHistorialIdeasCapitulo(prev => [...new Set([...prev, flashCapitulo, nueva].filter(Boolean))].slice(-5))
     setFlashCapituloAdoptado(false)
   }
 
@@ -333,16 +665,12 @@ export default function ScriptGenerator({
     if (modoProyecto === 'aleatorio') return // Bloqueado en modo aleatorio
     const nuevoGenero = e.target.value
     setForm(prev => ({ ...prev, genero: nuevoGenero }))
-    const nueva = obtenerIdeaPremisa(nuevoGenero, form.tono, flashPremisa)
-    setFlashPremisa(nueva)
     setFlashPremisaAdoptada(false)
   }
 
   const handleTonoChange = (e) => {
     const nuevoTono = e.target.value
     setForm(prev => ({ ...prev, tono: nuevoTono }))
-    const nueva = obtenerIdeaPremisa(form.genero, nuevoTono, flashPremisa)
-    setFlashPremisa(nueva)
     setFlashPremisaAdoptada(false)
   }
 
@@ -358,7 +686,7 @@ export default function ScriptGenerator({
       setTituloCapitulo(`Capítulo ${numero}`)
       setGuionCapituloTexto('')
     }
-    regenerarFlashCapitulo(numero)
+    regenerarFlashCapitulo(numero, false)
     setCapituloGuardadoExito(false)
     setDesgloseGuardadoExito(false)
     setEditandoSinopsisEpisodio(false)
@@ -366,17 +694,73 @@ export default function ScriptGenerator({
     setEditandoVinetaKey(null)
   }
 
-  // ─── Adopción de Ideas Flash ────────────────────────────────────────────────
+  // ─── Adopción de Propuesta de Premisa (vuelca en campo editable sin autoguardar) ─
   const adoptarIdeaPremisa = () => {
+    if (!flashPremisa || !flashPremisa.trim()) return
     setForm(prev => ({ ...prev, premisa: flashPremisa }))
     setFlashPremisaAdoptada(true)
     setTimeout(() => setFlashPremisaAdoptada(false), 2500)
   }
 
   const adoptarIdeaCapitulo = () => {
+    if (!flashCapitulo || !flashCapitulo.trim()) return
     setGuionCapituloTexto(flashCapitulo)
     setFlashCapituloAdoptado(true)
     setTimeout(() => setFlashCapituloAdoptado(false), 2500)
+  }
+
+  // ─── Edición Inline de Sinopsis de Contraportada y Trasfondo (misterio_y_mundo) ─
+  const abrirEdicionBibliaTextos = () => {
+    setBorradorContraportada(limpiarHtmlTexto(sinopsisGenerada?.sinopsis_contraportada || ''))
+    setBorradorMisterio(limpiarHtmlTexto(sinopsisGenerada?.misterio_y_mundo || ''))
+    setBibliaTextosGuardados(false)
+    setEditandoBibliaTextos(true)
+  }
+
+  const cancelarEdicionBibliaTextos = () => {
+    setEditandoBibliaTextos(false)
+    setBorradorContraportada('')
+    setBorradorMisterio('')
+  }
+
+  const guardarBibliaTextos = async () => {
+    if (!proyecto?.id || !sinopsisGenerada) return
+    const nuevaContraportada = String(borradorContraportada || '').trim()
+    const nuevoMisterio = String(borradorMisterio || '').trim()
+    setGuardandoBibliaTextos(true)
+    try {
+      const { _rehidratadoDesdeBD, _rehidratadoFirma, ...sinopsisLimpia } = sinopsisGenerada
+      const guionActualizado = {
+        ...sinopsisLimpia,
+        sinopsis_contraportada: nuevaContraportada,
+        misterio_y_mundo: nuevoMisterio,
+      }
+      await actualizarProyecto(proyecto.id, {
+        sinopsis: nuevaContraportada || form.premisa,
+        sinopsis_contraportada: nuevaContraportada,
+        misterio_y_mundo: nuevoMisterio,
+        guion_json: guionActualizado,
+      })
+      setSinopsisGenerada({
+        ...sinopsisGenerada,
+        sinopsis_contraportada: nuevaContraportada,
+        misterio_y_mundo: nuevoMisterio,
+      })
+      const ahoraTs = Date.now()
+      try {
+        localStorage.setItem(`mep_biblia_ts_${proyecto.id}`, String(ahoraTs))
+      } catch {}
+      setBibliaTs(ahoraTs)
+      useProjectStore.getState().invalidarBorradorPortada?.()
+      setEditandoBibliaTextos(false)
+      setBibliaTextosGuardados(true)
+      setTimeout(() => setBibliaTextosGuardados(false), 3000)
+    } catch (err) {
+      console.error('Error al guardar edición de sinopsis/trasfondo:', err)
+      alert(err.response?.data?.detail || t('script.bibleEditSaveError'))
+    } finally {
+      setGuardandoBibliaTextos(false)
+    }
   }
 
   // ─── Guardar Sinopsis en Backend ────────────────────────────────────────────
@@ -394,6 +778,11 @@ export default function ScriptGenerator({
         num_capitulos: parseInt(form.num_capitulos, 10) || 5,
         guion_json: sinopsisGenerada || undefined
       })
+      const ahoraTs = Date.now()
+      try {
+        localStorage.setItem(`mep_biblia_ts_${proyecto.id}`, String(ahoraTs))
+      } catch {}
+      setBibliaTs(ahoraTs)
       useProjectStore.getState().invalidarBorradorPortada?.()
       setSinopsisGuardadaExito(true)
       setTimeout(() => setSinopsisGuardadaExito(false), 3000)
@@ -603,13 +992,22 @@ export default function ScriptGenerator({
   // ─── Generación con IA (Gemini / Qwen) ──────────────────────────────────────
   const handleGenerarSinopsis = async () => {
     if (!form.premisa.trim()) return
-    await generarSinopsis(
+    const res = await generarSinopsis(
       proyecto?.nombre || 'Proyecto sin nombre',
       form.genero,
       form.tono,
       form.premisa,
-      parseInt(form.num_capitulos, 10) || 5
+      parseInt(form.num_capitulos, 10) || 5,
+      proyecto?.id || null,
+      estiloVisualActivo
     )
+    if (res?.exito && proyecto?.id) {
+      const ahoraTs = Date.now()
+      try {
+        localStorage.setItem(`mep_biblia_ts_${proyecto.id}`, String(ahoraTs))
+      } catch {}
+      setBibliaTs(ahoraTs)
+    }
   }
 
   const handleGenerarCapitulo = async () => {
@@ -617,12 +1015,17 @@ export default function ScriptGenerator({
     const premisaParaGenerar = guionCapituloTexto.trim() || form.premisa.trim()
     if (!premisaParaGenerar) return
 
+    const numPagsEnviar = Math.max(1, Math.min(24, parseInt(wizardPaginas, 10) || 4))
+    const vinetasPorPagEnviar = Math.max(1, Math.min(8, parseInt(wizardVinetasPorPagina, 10) || 4))
+
     const res = await generarCapitulo(
       proyecto.id,
       capituloActivoNum,
       premisaParaGenerar,
       form.genero,
-      form.tono
+      form.tono,
+      numPagsEnviar,
+      vinetasPorPagEnviar
     )
 
     if (res?.exito && res?.datos) {
@@ -632,6 +1035,7 @@ export default function ScriptGenerator({
       if (res.datos.sinopsis) {
         setGuionCapituloTexto(res.datos.sinopsis)
       }
+      marcarBibliaVistaEnCapitulo()
       cargarCapitulos()
       onCapitulosCreados?.()
     }
@@ -700,6 +1104,7 @@ export default function ScriptGenerator({
         generar_ficha_ia: true
       })
       setPersonajesAceptados(prev => ({ ...prev, [idx]: true }))
+      cargarPersonajesBD()
       useProjectStore.getState().invalidarBorradorPortada?.()
       onPersonajeCreado?.()
     } catch (err) {
@@ -1031,86 +1436,103 @@ export default function ScriptGenerator({
                 </div>
               </div>
 
-              {/* 2. CAJA DE IDEA RÁPIDA (FLASH IDEA GENERATOR) */}
-              <div
-                className={`rounded-2xl p-4 sm:p-5 relative transition-all border ${
-                  isDark
-                    ? 'bg-[var(--mep-surface)] border-[var(--mep-border)] text-[var(--mep-text)]'
-                    : 'bg-[#EDF2F4] border-[#C8D6DD] text-[#1F2421]'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 mb-2">
+              {/* 2. ORIENTACIÓN CREATIVA (ASISTENTE DE PREMISA / BRÚJULA CREATIVA) */}
+              <div className="rounded-2xl p-4 sm:p-5 relative transition-all border border-[var(--mep-border)] bg-[var(--mep-surface)] text-[var(--mep-text)] space-y-3">
+                <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Lightbulb
-                      className="w-4 h-4 animate-pulse"
-                      style={{ color: isDark ? 'var(--mep-accent)' : '#3A5A6B' }}
-                    />
-                    <span
-                      className="font-titulo font-bold text-xs uppercase tracking-wider"
-                      style={{ color: isDark ? 'var(--mep-accent)' : '#3A5A6B' }}
-                    >
-                      {t('script.flashIdeaTitle') || 'Caja de Idea Rápida (Flash Idea)'}
+                    <Compass className="w-4 h-4 text-[var(--mep-accent)] shrink-0" />
+                    <span className="font-titulo font-bold text-xs uppercase tracking-wider text-[var(--mep-accent)]">
+                      {t('script.creativeCompassTitle')}
                     </span>
                   </div>
-                  <span
-                    className={`text-[10px] uppercase font-mono px-2 py-0.5 rounded-full font-semibold border ${
-                      isDark
-                        ? 'bg-[var(--mep-bg)] border-[var(--mep-border)] text-[var(--mep-text-muted)]'
-                        : 'bg-[#FCFBF8] border-[#C8D6DD] text-[#3A5A6B]'
-                    }`}
-                  >
-                    {t('script.instantSuggestion') || 'Sugerencia Instantánea'}
+                  <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full font-semibold border bg-[var(--mep-ai-bg)] border-[var(--mep-ai-border)] text-[var(--mep-ai-text)]">
+                    {t('script.creativeCompassBadge')}
                   </span>
                 </div>
 
-                <p
-                  className="text-sm leading-relaxed italic my-2"
-                  style={{ color: isDark ? 'var(--mep-text)' : '#1F2421' }}
-                >
-                  "{flashPremisa}"
-                </p>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="textarea-orientacion-creativa"
+                    className="block text-[11px] font-titulo font-semibold text-[var(--mep-text-muted)]"
+                  >
+                    {t('script.creativeCompassLabel')}
+                  </label>
+                  <textarea
+                    id="textarea-orientacion-creativa"
+                    name="orientacion_usuario"
+                    value={orientacionUsuario}
+                    onChange={(e) => setOrientacionUsuario(e.target.value)}
+                    rows={3}
+                    placeholder={t('script.creativeCompassPlaceholder')}
+                    className="w-full rounded-xl px-3 py-2 text-xs sm:text-sm leading-relaxed border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] focus:outline-none focus:border-[var(--mep-accent)] resize-none transition-colors"
+                  />
+                </div>
 
-                <div
-                  className={`flex items-center justify-end gap-2.5 mt-3 pt-2 border-t ${
-                    isDark ? 'border-[var(--mep-border)]' : 'border-[#C8D6DD]'
-                  }`}
-                >
+                <div className="flex items-center justify-end">
                   <button
                     type="button"
                     id="btn-flash-idea-script"
-                    name="btn-flash-idea"
+                    name="btn-proponer-premisa"
                     onClick={regenerarFlashPremisa}
                     disabled={generandoIdea}
-                    className="px-3 py-1.5 bg-rdc-secondary hover:bg-rdc-card text-rdc-text text-xs font-titulo font-medium rounded-xl border border-rdc-border flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                    title={t('script.generateAnotherSuggestion') || 'Generar otra sugerencia rápida'}
+                    className="px-3.5 py-2 rounded-xl text-xs font-titulo font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs bg-[var(--mep-accent)] hover:bg-[var(--mep-accent-hover)] text-[var(--mep-accent-text)] disabled:opacity-50"
+                    title={t('script.proposePremiseTooltip')}
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 ${generandoIdea ? 'animate-spin' : ''}`} />
-                    <span>{generandoIdea ? (t('script.generatingIdea') || 'Generando...') : (t('script.newIdea') || 'Nueva Idea')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    id="btn-adopt-idea-script"
-                    name="btn-adopt-idea"
-                    onClick={adoptarIdeaPremisa}
-                    className="px-3.5 py-1.5 text-xs font-titulo font-bold rounded-xl flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:brightness-105"
-                    style={{
-                      backgroundColor: flashPremisaAdoptada ? '#1D5241' : 'var(--mep-accent)',
-                      color: flashPremisaAdoptada ? '#FFFFFF' : 'var(--mep-accent-text)',
-                    }}
-                  >
-                    {flashPremisaAdoptada ? (
+                    {generandoIdea ? (
                       <>
-                        <Check className="w-3.5 h-3.5" />
-                        <span>{t('script.ideaAdopted') || '¡Idea Adoptada!'}</span>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        <span>{t('script.proposingBtn')}</span>
                       </>
                     ) : (
                       <>
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>{t('script.adoptIdea') || 'Adoptar Idea'}</span>
+                        <Wand2 className="w-3.5 h-3.5" />
+                        <span>{t('script.proposePremiseBtn')}</span>
                       </>
                     )}
                   </button>
                 </div>
+
+                {flashPremisa && (
+                  <div className="rounded-xl p-3.5 border border-[var(--mep-ai-border)] bg-[var(--mep-ai-bg)] space-y-3">
+                    <p className="text-sm leading-relaxed text-[var(--mep-text)]">
+                      {flashPremisa}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[var(--mep-ai-border)]">
+                      <button
+                        type="button"
+                        id="btn-otra-propuesta-script"
+                        name="btn-otra-propuesta"
+                        onClick={regenerarFlashPremisa}
+                        disabled={generandoIdea}
+                        className="px-3 py-1.5 rounded-xl text-xs font-titulo font-medium border border-[var(--mep-border)] bg-[var(--mep-surface)] hover:bg-[var(--mep-surface-alt)] text-[var(--mep-text)] flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                        title={t('script.anotherProposalTooltip')}
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${generandoIdea ? 'animate-spin' : ''}`} />
+                        <span>{t('script.anotherProposalBtn')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        id="btn-adopt-idea-script"
+                        name="btn-adopt-idea"
+                        onClick={adoptarIdeaPremisa}
+                        className="px-3.5 py-1.5 rounded-xl text-xs font-titulo font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-xs bg-[var(--mep-accent)] hover:bg-[var(--mep-accent-hover)] text-[var(--mep-accent-text)]"
+                        title={t('script.moveToSynopsisTooltip')}
+                      >
+                        {flashPremisaAdoptada ? (
+                          <>
+                            <Check className="w-3.5 h-3.5" />
+                            <span>{t('script.movedToSynopsisBtn')}</span>
+                          </>
+                        ) : (
+                          <>
+                            <ArrowRight className="w-3.5 h-3.5" />
+                            <span>{t('script.moveToSynopsisBtn')}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1192,7 +1614,7 @@ export default function ScriptGenerator({
                   ) : (
                     <>
                       <Sparkles className="w-4 h-4" />
-                      <span>{aiMode === 'local' ? 'Generar Sinopsis y Arcos con Ollama (Qwen 3.5 / Gemma 4)' : (t('script.generateSynopsisBtn') || 'Generar Sinopsis y Arcos con IA')}</span>
+                      <span>{aiMode === 'local' ? t('script.generateSynopsisLocalBtn') : t('script.generateSynopsisBtn')}</span>
                     </>
                   )}
                 </button>
@@ -1215,7 +1637,7 @@ export default function ScriptGenerator({
                   {aiMode === 'local' ? <Cpu className="w-3.5 h-3.5 text-purple-400" /> : <Cloud className="w-3.5 h-3.5 text-emerald-400" />}
                   {t('script.activeEngine') || 'Motor Activo:'}{' '}
                   <strong className={aiMode === 'local' ? 'text-purple-400' : 'text-emerald-400'}>
-                    {aiMode === 'local' ? 'Local AI: Ollama (Qwen 3.5 / Gemma 4) + ComfyUI Local' : 'Cloud Free (Secundario)'}
+                    {aiMode === 'local' ? t('script.localEngineLabel') : t('script.cloudEngineLabel')}
                   </strong>
                 </span>
                 <span className="text-[10px] opacity-75 font-mono">
@@ -1295,6 +1717,21 @@ export default function ScriptGenerator({
             </div>
           </div>
 
+          {sinopsisActualizadaParaCapitulo && (
+            <div className="bg-amber-500/10 border border-amber-500/35 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-700 dark:text-amber-300">
+              <span>
+                Sinopsis actualizada — puedes ajustar manualmente este capítulo o regenerar el guion para reflejar los cambios (tu texto actual se mantiene intacto).
+              </span>
+              <button
+                type="button"
+                onClick={marcarBibliaVistaEnCapitulo}
+                className="px-2.5 py-1 rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 font-titulo font-semibold text-[11px] transition-colors cursor-pointer"
+              >
+                Entendido
+              </button>
+            </div>
+          )}
+
           {/* 2. CAJA DE IDEA RÁPIDA DE CAPÍTULO */}
           <div
             className={`rounded-2xl p-4 sm:p-5 relative transition-all border ${
@@ -1328,10 +1765,12 @@ export default function ScriptGenerator({
             </div>
 
             <p
-              className="text-sm leading-relaxed italic my-2"
+              className={`text-sm leading-relaxed my-2 ${flashCapitulo ? 'italic' : 'opacity-75'}`}
               style={{ color: isDark ? 'var(--mep-text)' : '#1F2421' }}
             >
-              "{flashCapitulo}"
+              {flashCapitulo
+                ? `"${flashCapitulo}"`
+                : t('script.chapterFlashEmptyHint', { num: capituloActivoNum })}
             </p>
 
             <div
@@ -1343,19 +1782,21 @@ export default function ScriptGenerator({
                 type="button"
                 id="btn-flash-capitulo-script"
                 name="btn-flash-capitulo"
-                onClick={() => regenerarFlashCapitulo(capituloActivoNum)}
-                className="px-3 py-1.5 bg-rdc-secondary hover:bg-rdc-card text-rdc-text text-xs font-titulo font-medium rounded-xl border border-rdc-border flex items-center gap-1.5 transition-colors cursor-pointer"
+                onClick={() => regenerarFlashCapitulo(capituloActivoNum, true)}
+                disabled={generandoIdeaCapitulo}
+                className="px-3 py-1.5 bg-rdc-secondary hover:bg-rdc-card text-rdc-text text-xs font-titulo font-medium rounded-xl border border-rdc-border flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
                 title={t('script.generateAnotherSuggestion') || 'Generar otra sugerencia rápida'}
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>{t('script.newIdea') || 'Nueva Idea'}</span>
+                <RefreshCw className={`w-3.5 h-3.5 ${generandoIdeaCapitulo ? 'animate-spin' : ''}`} />
+                <span>{generandoIdeaCapitulo ? (t('script.generatingIdea') || 'Generando...') : (t('script.newIdea') || 'Nueva Idea')}</span>
               </button>
               <button
                 type="button"
                 id="btn-adopt-capitulo-script"
                 name="btn-adopt-capitulo"
                 onClick={adoptarIdeaCapitulo}
-                className="px-3.5 py-1.5 text-xs font-titulo font-bold rounded-xl flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:brightness-105"
+                disabled={!flashCapitulo || !flashCapitulo.trim()}
+                className="px-3.5 py-1.5 text-xs font-titulo font-bold rounded-xl flex items-center gap-1.5 transition-all cursor-pointer shadow-sm hover:brightness-105 disabled:opacity-45 disabled:cursor-not-allowed"
                 style={{
                   backgroundColor: flashCapituloAdoptado ? '#1D5241' : 'var(--mep-accent)',
                   color: flashCapituloAdoptado ? '#FFFFFF' : 'var(--mep-accent-text)',
@@ -1451,7 +1892,7 @@ export default function ScriptGenerator({
               ) : (
                 <>
                   <Sparkles className="w-4 h-4" />
-                  <span>{aiMode === 'local' ? 'Generar Guion de Capítulo con Ollama (Qwen 3.5 / Gemma 4)' : (t('script.generateChapterScriptBtn') || 'Generar Guion de Capítulo con IA')}</span>
+                  <span>{aiMode === 'local' ? t('script.generateChapterLocalBtn') : t('script.generateChapterScriptBtn')}</span>
                 </>
               )}
             </button>
@@ -1500,25 +1941,119 @@ export default function ScriptGenerator({
          ══════════════════════════════════════════════════════════════════════════ */}
       {modo === 'sinopsis' && sinopsisGenerada && (
         <div className="space-y-6 border-t border-rdc-border pt-6 animate-in fade-in duration-300">
-          <div className="flex items-center justify-between">
-            <h4 className="font-titulo text-xl text-rdc-accent font-bold flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h4 className="font-titulo text-xl text-[var(--mep-accent)] font-bold flex items-center gap-2">
               <MangaIcon name="contador_capitulos" size={20} className="mr-1" />
               {t('scriptGenerator.tabSinopsis') || 'Sinopsis y Universo'}
             </h4>
-            <span className="text-xs bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2.5 py-1 rounded-full font-titulo flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5" /> Estado Persistente
-            </span>
+            <div className="flex items-center gap-2">
+              {editandoBibliaTextos ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={guardarBibliaTextos}
+                    disabled={guardandoBibliaTextos}
+                    className="px-3 py-1.5 rounded-xl text-xs font-titulo font-bold flex items-center gap-1.5 transition-colors cursor-pointer bg-[var(--mep-accent)] hover:bg-[var(--mep-accent-hover)] text-[var(--mep-accent-text)] disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{guardandoBibliaTextos ? t('characters.modal.savingBtn') : t('characters.modal.saveChangesBtn')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={cancelarEdicionBibliaTextos}
+                    disabled={guardandoBibliaTextos}
+                    className="px-2.5 py-1.5 rounded-xl text-xs font-titulo font-medium border border-[var(--mep-border)] bg-[var(--mep-surface-alt)] hover:bg-[var(--mep-surface)] text-[var(--mep-text-muted)] hover:text-[var(--mep-text)] flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>{t('common.cancel')}</span>
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  id="btn-editar-biblia-textos"
+                  onClick={abrirEdicionBibliaTextos}
+                  className="px-2.5 py-1 rounded-xl text-xs font-titulo font-medium border border-[var(--mep-border)] bg-[var(--mep-surface)] hover:bg-[var(--mep-surface-alt)] text-[var(--mep-text-muted)] hover:text-[var(--mep-accent)] flex items-center gap-1.5 transition-colors cursor-pointer"
+                  title={t('script.editBibleTooltip')}
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>{t('script.edit')}</span>
+                </button>
+              )}
+              <span className="text-xs px-2.5 py-1 rounded-full font-titulo flex items-center gap-1 border bg-[var(--mep-ai-bg)] text-[var(--mep-ai-text)] border-[var(--mep-ai-border)]">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[var(--mep-accent)]" />
+                {bibliaTextosGuardados ? t('script.changesSavedBadge') : t('script.persistentStateBadge')}
+              </span>
+            </div>
           </div>
 
           {/* Sinopsis de contraportada */}
-          <div className="bg-rdc-card/70 border border-rdc-border rounded-2xl p-5">
-            <p className="text-rdc-muted text-xs uppercase font-bold mb-2 font-titulo tracking-wider">
-              Sinopsis de Contraportada
-            </p>
-            <p className="text-rdc-text text-sm leading-relaxed">
-              {sinopsisGenerada.sinopsis_contraportada}
-            </p>
+          <div className="bg-[var(--mep-surface)] border border-[var(--mep-border)] rounded-2xl p-5">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <p className="text-[var(--mep-text-muted)] text-xs uppercase font-bold font-titulo tracking-wider">
+                {t('script.backCoverSynopsisTitle')}
+              </p>
+              {!editandoBibliaTextos && (
+                <button
+                  type="button"
+                  onClick={abrirEdicionBibliaTextos}
+                  className="text-[11px] font-titulo text-[var(--mep-text-muted)] hover:text-[var(--mep-accent)] flex items-center gap-1 cursor-pointer transition-colors"
+                  title={t('script.editBackCoverTooltip')}
+                >
+                  <Pencil className="w-3 h-3" /> {t('script.edit')}
+                </button>
+              )}
+            </div>
+            {editandoBibliaTextos ? (
+              <textarea
+                id="textarea-edit-contraportada"
+                value={borradorContraportada}
+                onChange={(e) => setBorradorContraportada(e.target.value)}
+                rows={5}
+                placeholder={t('script.editBackCoverPlaceholder')}
+                className="w-full rounded-xl p-3 text-sm leading-relaxed border border-[var(--mep-accent)] bg-[var(--mep-bg)] text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)] resize-y transition-colors"
+              />
+            ) : (
+              <p className="text-[var(--mep-text)] text-sm leading-relaxed whitespace-pre-line">
+                {limpiarHtmlTexto(sinopsisGenerada.sinopsis_contraportada)}
+              </p>
+            )}
           </div>
+
+          {/* Trasfondo y Conflicto Central (misterio_y_mundo) */}
+          {(editandoBibliaTextos || (sinopsisGenerada.misterio_y_mundo && String(sinopsisGenerada.misterio_y_mundo).trim())) && (
+            <div className="bg-[var(--mep-surface)] border border-[var(--mep-border)] rounded-2xl p-4">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <p className="text-[var(--mep-accent)] text-xs uppercase font-bold font-titulo tracking-wider">
+                  {t('script.worldConflictTitle')}
+                </p>
+                {!editandoBibliaTextos && (
+                  <button
+                    type="button"
+                    onClick={abrirEdicionBibliaTextos}
+                    className="text-[11px] font-titulo text-[var(--mep-text-muted)] hover:text-[var(--mep-accent)] flex items-center gap-1 cursor-pointer transition-colors"
+                    title={t('script.editWorldConflictTooltip')}
+                  >
+                    <Pencil className="w-3 h-3" /> {t('script.edit')}
+                  </button>
+                )}
+              </div>
+              {editandoBibliaTextos ? (
+                <textarea
+                  id="textarea-edit-misterio-mundo"
+                  value={borradorMisterio}
+                  onChange={(e) => setBorradorMisterio(e.target.value)}
+                  rows={4}
+                  placeholder={t('script.editWorldConflictPlaceholder')}
+                  className="w-full rounded-xl p-3 text-xs sm:text-sm leading-relaxed border border-[var(--mep-accent)] bg-[var(--mep-bg)] text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)] resize-y transition-colors"
+                />
+              ) : (
+                <p className="text-[var(--mep-text)] text-xs sm:text-sm leading-relaxed whitespace-pre-line">
+                  {limpiarHtmlTexto(sinopsisGenerada.misterio_y_mundo)}
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Personajes Sugeridos con CRUD Completo */}
           {sinopsisGenerada.personajes_sugeridos?.length > 0 && (
@@ -1536,7 +2071,8 @@ export default function ScriptGenerator({
               <div className="space-y-3">
                 {sinopsisGenerada.personajes_sugeridos.map((p, i) => {
                   const estaEditando = editandoPersonajeIdx === i
-                  const yaAceptado = personajesAceptados[i]
+                  const nombreNorm = String(p?.nombre || '').trim().toLowerCase()
+                  const yaAceptado = Boolean(personajesAceptados[i]) || (nombreNorm && nombresPersonajesRegistrados.has(nombreNorm))
                   const cargandoGuardar = guardandoPersonaje[i]
 
                   return (
@@ -1610,6 +2146,22 @@ export default function ScriptGenerator({
                             <p className="text-rdc-muted text-xs mt-1 leading-relaxed">
                               {p.motivacion}
                             </p>
+                            {(p.vinculo || p.secreto) && (
+                              <div className="mt-2 pt-2 border-t border-[var(--mep-border)] space-y-1 text-[11px] leading-snug">
+                                {p.vinculo && (
+                                  <p className="text-[var(--mep-text-muted)]">
+                                    <span className="font-semibold text-[var(--mep-text)]">Vínculo:</span>{' '}
+                                    {limpiarHtmlTexto(p.vinculo)}
+                                  </p>
+                                )}
+                                {p.secreto && (
+                                  <p className="text-[var(--mep-text-muted)]">
+                                    <span className="font-semibold text-[var(--mep-accent)]">Secreto:</span>{' '}
+                                    {limpiarHtmlTexto(p.secreto)}
+                                  </p>
+                                )}
+                              </div>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-1.5 self-end sm:self-auto">
@@ -1931,8 +2483,8 @@ export default function ScriptGenerator({
                   </p>
                   <p className="text-rdc-muted text-[11px] mt-0.5">
                     {aiMode === 'local'
-                      ? 'Ollama (Qwen 3.5 / Gemma 4) estructurará las 20 páginas completas con planos, diálogos y ritmo narrativo.'
-                      : 'La IA estructurará las 20 páginas completas con planos, diálogos y ritmo narrativo.'}
+                      ? t('script.chapterWizardDescLocal', { pages: wizardPaginas, panels: wizardVinetasPorPagina })
+                      : t('script.chapterWizardDescCloud', { pages: wizardPaginas, panels: wizardVinetasPorPagina })}
                   </p>
                 </div>
                 <button
@@ -1944,7 +2496,7 @@ export default function ScriptGenerator({
                   className="flex-shrink-0 px-4 py-2 bg-rdc-accent hover:bg-rdc-accent-hover text-white font-titulo font-bold text-xs rounded-xl flex items-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-50"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>{aiMode === 'local' ? 'Generar con Ollama (Qwen 3.5 / Gemma 4)' : (t('script.generateWithGemini') || 'Generar con IA')}</span>
+                  <span>{aiMode === 'local' ? t('script.generateLocalShortBtn') : t('script.generateWithGemini')}</span>
                 </button>
               </div>
 
@@ -2160,13 +2712,13 @@ export default function ScriptGenerator({
                                 <div className="flex items-center gap-1.5">
                                   <Camera className="w-3.5 h-3.5 text-rdc-muted" />
                                   <select
-                                    value={vineta.angulo_camara || 'Plano medio'}
+                                    value={normalizarPlanoUI(vineta.plano || vineta.angulo_camara)}
                                     onChange={e => {
                                       const val = e.target.value
                                       actualizarGuionCapitulo(capituloActivoNum, prev => {
                                         const nuevas = [...(prev.escenas || [])]
                                         const vinetasNuevas = [...(nuevas[i].vinetas || [])]
-                                        vinetasNuevas[j] = { ...vinetasNuevas[j], angulo_camara: val }
+                                        vinetasNuevas[j] = { ...vinetasNuevas[j], plano: val, angulo_camara: val }
                                         nuevas[i] = { ...nuevas[i], vinetas: vinetasNuevas }
                                         return { ...prev, escenas: nuevas }
                                       })

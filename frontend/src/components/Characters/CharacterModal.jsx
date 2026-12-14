@@ -1,7 +1,7 @@
 // CharacterModal.jsx
 // Modal completo para diseño, edición de ficha técnica y generación de retratos de personajes con Firma Visual.
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   X,
@@ -18,7 +18,8 @@ import {
   RefreshCw,
   Sliders,
   Eye,
-  Dna
+  Dna,
+  Upload
 } from 'lucide-react'
 import useCharacterStore from '../../store/characterStore'
 import { getRoleBadge, getDefaultAvatar } from '../../assets/avatars'
@@ -93,21 +94,21 @@ const ARQUETIPOS_PRESETS = [
   }
 ]
 
-const ARQUETIPOS_BRUGUERA = [
+const ARQUETIPOS_SATIRICOS = [
   {
-    id: 'bruguera_agente_torpe',
-    label: 'Agente Despistado (Bruguera)',
+    id: 'satira_agente_torpe',
+    label: 'Agente Despistado (Tebeo Satírico)',
     rol: 'protagonista',
-    nombre: 'Filemón Pi',
+    nombre: 'Don Pantaleón',
     descripcion_fisica: 'Hombre enjuto con dos pelos en la cabeza, nariz de patata y expresión de perenne agobio.',
     ropa_tipica: 'Camisa blanca de manga larga con pajarita negra y pantalones oscuros remangados.',
     personalidad: 'Se cree un líder autoritario y brillante, pero sus planes siempre terminan en catástrofe.',
     arco_narrativo: 'Intentará atrapar al sospechoso sorteando trampas ridículas que siempre le estallan a él.',
-    motivacion: 'Cobrar el jornal sin que el superintendente lo lance por la ventana.'
+    motivacion: 'Cobrar el jornal sin que el jefe lo lance por la ventana.'
   },
   {
-    id: 'bruguera_profesor_chiflado',
-    label: 'Científico Loco (Bruguera)',
+    id: 'satira_profesor_chiflado',
+    label: 'Científico Chiflado (Tebeo Satírico)',
     rol: 'mentor',
     nombre: 'Profesor Chiflández',
     descripcion_fisica: 'Hombrecillo con calva reluciente, barba tupida desaliñada y gafas redondas de culo de vaso.',
@@ -117,10 +118,10 @@ const ARQUETIPOS_BRUGUERA = [
     motivacion: 'Probar su nuevo brebaje experimental aunque salte el edificio por los aires.'
   },
   {
-    id: 'bruguera_jefe_colerico',
-    label: 'Jefe Irascible (Bruguera)',
+    id: 'satira_jefe_colerico',
+    label: 'Jefe Irascible (Tebeo Satírico)',
     rol: 'antagonista',
-    nombre: 'El Superintendente Rabietas',
+    nombre: 'El Inspector Rabietas',
     descripcion_fisica: 'Hombre corpulento con patillas pobladas, bigote espeso y cara roja de pura furia.',
     ropa_tipica: 'Traje azul marino de raya diplomática, chaleco abotonado y puro humeante en la mano.',
     personalidad: 'Colérico, gritón, exigente y propenso a arrojar pisapapeles cuando se enfada.',
@@ -128,15 +129,15 @@ const ARQUETIPOS_BRUGUERA = [
     motivacion: 'Mantener la disciplina a base de broncas y persecuciones implacables.'
   },
   {
-    id: 'bruguera_rival_esbirro',
-    label: 'Agente Rival (Bruguera)',
+    id: 'satira_rival_esbirro',
+    label: 'Agente Rival (Tebeo Satírico)',
     rol: 'rival',
     nombre: 'Agente Torpínez',
     descripcion_fisica: 'Agente rival con gabardina tres tallas más grande y sombrero calado hasta las cejas.',
     ropa_tipica: 'Gabardina marrón arrugada, gafas oscuras torcidas y zapatones enormes.',
     personalidad: 'Presuntuoso, envidioso de los méritos ajenos y torpe de solemnidad.',
     arco_narrativo: 'Intentará boicotear las misiones ajenas pero acabará recibiendo el mamporro final.',
-    motivacion: 'Ganarse la confianza del superintendente y conseguir un ascenso inmerecido.'
+    motivacion: 'Ganarse la confianza del jefe y conseguir un ascenso inmerecido.'
   }
 ]
 
@@ -153,10 +154,12 @@ export default function CharacterModal({
     crearPersonaje,
     actualizarPersonaje,
     generarAvatar,
+    subirRetrato,
     calibrarAdnVision,
     calibrandoAdnId,
     guardando,
     generandoAvatar,
+    subiendoRetrato,
     error,
     limpiarError
   } = useCharacterStore()
@@ -165,13 +168,13 @@ export default function CharacterModal({
   const modoEdicion = Boolean(personajeEditar?.id)
 
   const ROLES = [
-    { id: 'protagonista',   label: 'Protagonista',   desc: 'Héroe central de la historia' },
-    { id: 'coprotagonista', label: 'Coprotagonista', desc: 'Compañero principal' },
-    { id: 'antagonista',    label: 'Antagonista',    desc: 'Fuerza opositora clave' },
-    { id: 'rival',          label: 'Rival',          desc: 'Competidor / contraparte' },
-    { id: 'mentor',         label: 'Mentor',         desc: 'Guía o maestro experimentado' },
-    { id: 'apoyo',          label: 'Apoyo',          desc: 'Aliado o especialista' },
-    { id: 'secundario',     label: 'Secundario',     desc: 'Personaje de contexto' },
+    { id: 'protagonista',   label: t('characters.roles.protagonista') },
+    { id: 'coprotagonista', label: t('characters.roles.coprotagonista') },
+    { id: 'antagonista',    label: t('characters.roles.antagonista') },
+    { id: 'rival',          label: t('characters.roles.rival') },
+    { id: 'mentor',         label: t('characters.roles.mentor') },
+    { id: 'apoyo',          label: t('characters.roles.apoyo') },
+    { id: 'secundario',     label: t('characters.roles.secundario') },
   ]
 
   const FORM_INICIAL = {
@@ -196,18 +199,39 @@ export default function CharacterModal({
   const [errorLocal, setErrorLocal] = useState(null)
   const [sugerenciaArquetipo, setSugerenciaArquetipo] = useState(null)
   const [generandoIdeaIA, setGenerandoIdeaIA] = useState(false)
+  const [recompilandoPrompt, setRecompilandoPrompt] = useState(false)
+  const [enriqueciendoFicha, setEnriqueciendoFicha] = useState(false)
+  const [personajeIdActual, setPersonajeIdActual] = useState(personajeEditar?.id || null)
+  const [fichaFisicaModificada, setFichaFisicaModificada] = useState(false)
+  const [modalHidratadoKey, setModalHidratadoKey] = useState(null)
+  const autoRecompiladoKeyRef = useRef(null)
+  const fileInputRetratoRef = useRef(null)
+  const idPersonajeActivo = personajeEditar?.id || personajeIdActual
 
-  const esTextoContaminadoBruguera = (texto = '') => {
+  const obtenerPrefijoEstiloReal = () => {
+    const rawStyle = String(proyecto?.style_prompt || proyecto?.system_prompt_maestro || '').trim()
+    if (!rawStyle) return ''
+    const tokens = rawStyle
+      .split(',')
+      .map(t => t.trim())
+      .filter(t => t && !/^mep_[a-z0-9_]+_style$/i.test(t))
+    return (tokens[0] || '').toLowerCase()
+  }
+
+  const textoFichaVisual = `${form.descripcion_fisica || ''} ${form.ropa_tipica || ''}`.trim()
+  const fichaIncompleta = textoFichaVisual.length < 20
+
+  const esTextoContaminadoLegacy = (texto = '') => {
     const low = String(texto || '').toLowerCase()
-    return ['escuela bruguera', 'francisco ibanez', 'francisco ibáñez', 'mortadela_y_salchichon', 'mortadelo', 'humor bruguera'].some(k => low.includes(k))
+    return ['mortadela_y_salchichon', 'satira_iberica'].some(k => low.includes(k))
   }
 
   // Barajar arquetipo predefinido según el estilo del proyecto
   const handleBarajarArquetipo = () => {
     const esModoPropio = proyecto?.modo_creacion === 'propio'
     const estiloTxt = `${proyecto?.nombre || ''} ${proyecto?.estilo_visual || ''} ${proyecto?.estilo_legendario || ''} ${proyecto?.style_prompt || ''} ${proyecto?.system_prompt_maestro || ''}`.toLowerCase()
-    const esBruguera = !esModoPropio && ['bruguera', 'ibañez', 'ibáñez', 'mortadelo', 'mortadela', 'salchichon', 'tebeo', 'caricatura'].some(k => estiloTxt.includes(k))
-    const pool = esBruguera ? ARQUETIPOS_BRUGUERA : ARQUETIPOS_PRESETS
+    const esSatirico = !esModoPropio && ['mortadela', 'salchichon', 'satira_iberica', 'tebeo', 'caricatura', 'slapstick'].some(k => estiloTxt.includes(k))
+    const pool = esSatirico ? ARQUETIPOS_SATIRICOS : ARQUETIPOS_PRESETS
     const coincidentes = pool.filter(a => a.rol === form.rol)
     const opciones = coincidentes.length > 0 ? coincidentes : pool
     const random = opciones[Math.floor(Math.random() * opciones.length)]
@@ -253,7 +277,7 @@ export default function CharacterModal({
     }
     setForm(nuevoForm)
     setPromptRetrato(construirPromptSugerido(nuevoForm))
-    setMensajeExito('✨ ¡Arquetipo aplicado a los campos de la ficha!')
+    setMensajeExito(t('characters.modal.archetypeApplied'))
     setTimeout(() => setMensajeExito(null), 3000)
   }
 
@@ -269,6 +293,90 @@ export default function CharacterModal({
     return partes.join(', ')
   }
 
+  // Recompilar prompt SDXL en inglés visual desde los campos canónicos actuales del formulario (sin apilar ni usar ADN viejo)
+  const handleRecompilarDesdeFicha = async (datosForm = form) => {
+    const baseTxt = `${datosForm.descripcion_fisica || ''} ${datosForm.ropa_tipica || ''}`.trim()
+    if (!idProyecto || baseTxt.length < 5) {
+      setErrorLocal(t('characters.modal.recompileNeedTraits'))
+      return
+    }
+    setRecompilandoPrompt(true)
+    setErrorLocal(null)
+    try {
+      const res = await charactersAPI.compilarPromptRetrato(idProyecto, {
+        nombre: datosForm.nombre || 'Character',
+        rol: datosForm.rol || 'protagonista',
+        descripcion_fisica: datosForm.descripcion_fisica || '',
+        ropa_tipica: datosForm.ropa_tipica || '',
+        personalidad: datosForm.personalidad || '',
+      })
+      if (res?.data?.prompt_visual) {
+        setPromptRetrato(res.data.prompt_visual)
+        setForm(prev => ({ ...prev, prompt_visual: res.data.prompt_visual }))
+        setMensajeExito(t('characters.modal.recompileSuccess'))
+        setTimeout(() => setMensajeExito(null), 3000)
+      }
+    } catch (err) {
+      setErrorLocal(err?.response?.data?.detail || t('characters.modal.recompileError'))
+    } finally {
+      setRecompilandoPrompt(false)
+    }
+  }
+
+  // Completar/enriquecer ficha de personaje con IA desde la Biblia Narrativa y el Guion
+  const handleCompletarFichaConIA = async () => {
+    if (!idProyecto) return
+    setEnriqueciendoFicha(true)
+    setErrorLocal(null)
+    setMensajeExito(null)
+    try {
+      let targetId = personajeEditar?.id || personajeIdActual
+      if (!targetId) {
+        if (!form.nombre.trim()) {
+          setErrorLocal(t('characters.modal.enrichNeedName'))
+          setEnriqueciendoFicha(false)
+          return
+        }
+        const resCrear = await crearPersonaje(idProyecto, {
+          ...form,
+          nombre: form.nombre.trim(),
+        })
+        if (!resCrear?.exito || !resCrear.personaje?.id) {
+          setErrorLocal(t('characters.modal.draftCreateError'))
+          setEnriqueciendoFicha(false)
+          return
+        }
+        targetId = resCrear.personaje.id
+        setPersonajeIdActual(targetId)
+      }
+
+      const res = await charactersAPI.enriquecerIA(idProyecto, targetId)
+      const pEnr = res?.data?.personaje
+      const promptComp = res?.data?.prompt_visual || pEnr?.prompt_visual || ''
+      if (pEnr) {
+        setForm(prev => ({
+          ...prev,
+          rol: pEnr.rol || prev.rol,
+          descripcion_fisica: pEnr.descripcion_fisica || prev.descripcion_fisica,
+          ropa_tipica: pEnr.ropa_tipica || pEnr.vestimenta || prev.ropa_tipica,
+          personalidad: pEnr.personalidad || prev.personalidad,
+          motivacion: pEnr.motivacion || prev.motivacion,
+          prompt_visual: promptComp || prev.prompt_visual,
+        }))
+        if (promptComp) {
+          setPromptRetrato(promptComp)
+        }
+        setMensajeExito(t('characters.modal.enrichSuccess'))
+        setTimeout(() => setMensajeExito(null), 4000)
+        onGuardadoExitoso?.(pEnr)
+      }
+    } catch (err) {
+      setErrorLocal(err?.response?.data?.detail || t('characters.modal.enrichError'))
+    } finally {
+      setEnriqueciendoFicha(false)
+    }
+  }
+
   // Rellenar formulario al abrir o cambiar de personaje
   useEffect(() => {
     if (abierto) {
@@ -276,6 +384,10 @@ export default function CharacterModal({
       setErrorLocal(null)
       setMensajeExito(null)
       setPestanaActiva(pestanaInicial || 'ficha')
+      setPersonajeIdActual(personajeEditar?.id || null)
+      setFichaFisicaModificada(false)
+      autoRecompiladoKeyRef.current = null
+      const claveHidratacion = `${personajeEditar?.id || 'nuevo'}|${idProyecto || ''}|${proyecto?.estilo_visual || ''}`
 
       if (personajeEditar) {
         const vest = personajeEditar.ropa_tipica || personajeEditar.vestimenta || ''
@@ -294,38 +406,73 @@ export default function CharacterModal({
         setForm(nuevoForm)
         setAvatarTemp(personajeEditar.avatar_url || null)
         const promptGuardado = personajeEditar.prompt_visual || ''
-        const contaminadoEnPropio = proyecto?.modo_creacion === 'propio' && esTextoContaminadoBruguera(promptGuardado)
+        const contaminadoEnPropio = proyecto?.modo_creacion === 'propio' && esTextoContaminadoLegacy(promptGuardado)
         setPromptRetrato((promptGuardado && !contaminadoEnPropio) ? promptGuardado : construirPromptSugerido(nuevoForm))
       } else {
         setForm(FORM_INICIAL)
         setAvatarTemp(null)
         setPromptRetrato(construirPromptSugerido(FORM_INICIAL))
       }
+      setModalHidratadoKey(claveHidratacion)
+    } else {
+      setModalHidratadoKey(null)
+      autoRecompiladoKeyRef.current = null
     }
   }, [personajeEditar, abierto, pestanaInicial])
 
+  // Auto-recompilar al abrir la pestaña 2 si el prompt está vacío o no comienza por el prefijo real del estilo activo
+  useEffect(() => {
+    if (!abierto || pestanaActiva !== 'retrato' || !idProyecto || recompilandoPrompt) return
+    const claveBase = `${personajeEditar?.id || 'nuevo'}|${idProyecto}|${proyecto?.estilo_visual || ''}`
+    if (modalHidratadoKey !== claveBase) return
+
+    const baseTxt = `${form.descripcion_fisica || ''} ${form.ropa_tipica || ''}`.trim()
+    if (baseTxt.length < 5) return
+
+    const promptActual = (promptRetrato || '').trim().toLowerCase()
+    const prefijoReal = obtenerPrefijoEstiloReal()
+    const contaminadoEnPropio = proyecto?.modo_creacion === 'propio' && esTextoContaminadoLegacy(promptActual)
+    const faltaPrefijoEstilo =
+      !promptActual ||
+      contaminadoEnPropio ||
+      (prefijoReal ? !promptActual.startsWith(prefijoReal) : !promptActual.includes('solo character portrait')) ||
+      fichaFisicaModificada
+
+    const claveAuto = `${claveBase}|${fichaFisicaModificada ? 'dirty' : 'clean'}`
+    if (faltaPrefijoEstilo && autoRecompiladoKeyRef.current !== claveAuto) {
+      autoRecompiladoKeyRef.current = claveAuto
+      if (fichaFisicaModificada) {
+        setFichaFisicaModificada(false)
+      }
+      handleRecompilarDesdeFicha(form)
+    }
+  }, [abierto, pestanaActiva, modalHidratadoKey, idProyecto, proyecto?.estilo_visual, proyecto?.style_prompt, proyecto?.system_prompt_maestro, fichaFisicaModificada])
+
   const handleChange = (e) => {
     const { name, value } = e.target
+    if (name === 'descripcion_fisica' || name === 'ropa_tipica') {
+      setFichaFisicaModificada(true)
+    }
     setForm(prev => {
       const nuevo = { ...prev, [name]: value }
       return nuevo
     })
   }
 
-  // Calibrar ADN visual con Gemini Visión desde el modal
+  // Calibrar ADN visual con Visión IA desde el modal
   const handleCalibrarAdnModal = async () => {
-    if (!idProyecto || !personajeEditar?.id) return
+    if (!idProyecto || !idPersonajeActivo) return
     setErrorLocal(null)
     setMensajeExito(null)
-    const res = await calibrarAdnVision(idProyecto, personajeEditar.id)
+    const res = await calibrarAdnVision(idProyecto, idPersonajeActivo)
     if (res?.exito) {
       const dna = res.data?.adn_visual
       setForm(prev => ({ ...prev, adn_visual: dna }))
-      setMensajeExito('ADN Visual calibrado con Visión IA (Ollama).')
+      setMensajeExito(t('characters.modal.dnaCalibratedSuccess'))
       setTimeout(() => setMensajeExito(null), 3500)
       if (onGuardadoExitoso) onGuardadoExitoso()
     } else {
-      setErrorLocal(res?.error || 'Error al calibrar ADN con Visión')
+      setErrorLocal(res?.error || t('characters.modal.dnaCalibrateError'))
     }
   }
 
@@ -333,7 +480,7 @@ export default function CharacterModal({
   const handleGuardarFicha = async (e) => {
     if (e) e.preventDefault()
     if (!form.nombre.trim()) {
-      setErrorLocal('El nombre del personaje es obligatorio.')
+      setErrorLocal(t('characters.modal.nameRequired'))
       return
     }
 
@@ -341,8 +488,8 @@ export default function CharacterModal({
     limpiarError()
 
     let res
-    if (modoEdicion) {
-      res = await actualizarPersonaje(idProyecto, personajeEditar.id, {
+    if (idPersonajeActivo) {
+      res = await actualizarPersonaje(idProyecto, idPersonajeActivo, {
         nombre: form.nombre.trim(),
         rol: form.rol,
         descripcion_fisica: form.descripcion_fisica,
@@ -368,34 +515,38 @@ export default function CharacterModal({
     }
 
     if (res?.exito) {
-      setMensajeExito('✔ Ficha técnica guardada correctamente.')
+      if (res.personaje?.id) {
+        setPersonajeIdActual(res.personaje.id)
+      }
+      setMensajeExito(t('characters.modal.sheetSaved'))
       setTimeout(() => {
         setMensajeExito(null)
         onGuardadoExitoso?.(res.personaje)
         onCerrar()
       }, 1200)
     } else {
-      setErrorLocal(res?.error || 'Error al guardar personaje.')
+      setErrorLocal(res?.error || t('characters.modal.saveError'))
     }
   }
 
-  // Generar Retrato con Firma Visual (FLUX.1 Dev)
+  // Generar Retrato con Firma Visual (ComfyUI / Motor IA)
   const handleGenerarRetrato = async () => {
     if (!idProyecto) return
-    let personajeId = personajeEditar?.id
+    let personajeId = idPersonajeActivo
 
     // Si es un personaje nuevo que no se ha guardado, guardarlo primero
     if (!personajeId) {
       if (!form.nombre.trim()) {
-        setErrorLocal('Indica un nombre para el personaje antes de generar su retrato.')
+        setErrorLocal(t('characters.modal.nameRequiredForPortrait'))
         return
       }
       const resCrear = await crearPersonaje(idProyecto, form)
       if (!resCrear.exito || !resCrear.personaje) {
-        setErrorLocal('No se pudo guardar el borrador del personaje.')
+        setErrorLocal(t('characters.modal.draftCreateError'))
         return
       }
       personajeId = resCrear.personaje.id
+      setPersonajeIdActual(personajeId)
     }
 
     setErrorLocal(null)
@@ -413,29 +564,89 @@ export default function CharacterModal({
       setAvatarTemp(urlNueva)
       setPromptRetrato(promptUsadoFinal)
       setForm(prev => ({ ...prev, avatar_url: urlNueva, prompt_visual: promptUsadoFinal }))
-      setMensajeExito('✨ ¡Retrato oficial generado con alta resolución y Firma Visual!')
+      setMensajeExito(t('characters.modal.portraitGeneratedSuccess'))
       setTimeout(() => setMensajeExito(null), 4000)
       onGuardadoExitoso?.(resAvatar.data.personaje)
     } else {
-      setErrorLocal(resAvatar?.error || 'Error generando el retrato con IA.')
+      setErrorLocal(resAvatar?.error || t('characters.modal.portraitGenerateError'))
+    }
+  }
+
+  // Subir o reemplazar retrato externo desde el PC (PNG, JPG, JPEG, WEBP)
+  const handleAbrirSelectorRetratoPC = () => {
+    if (subiendoRetrato || generandoAvatar) return
+    if (!idPersonajeActivo && !form.nombre.trim()) {
+      setErrorLocal(t('characters.modal.nameRequiredForUpload'))
+      return
+    }
+    fileInputRetratoRef.current?.click()
+  }
+
+  const handleArchivoRetratoSeleccionado = async (e) => {
+    const archivo = e.target.files?.[0]
+    e.target.value = ''
+    if (!archivo || !idProyecto) return
+
+    const tiposValidos = ['image/png', 'image/jpeg', 'image/webp']
+    const extValida = /\.(png|jpe?g|webp)$/i.test(archivo.name || '')
+    if (!extValida && !tiposValidos.includes(archivo.type)) {
+      setErrorLocal(t('characters.modal.uploadInvalidFormat'))
+      return
+    }
+    if (archivo.size > 10 * 1024 * 1024) {
+      setErrorLocal(t('characters.modal.uploadMaxSizeError'))
+      return
+    }
+
+    setErrorLocal(null)
+    setMensajeExito(null)
+
+    let personajeId = idPersonajeActivo
+    if (!personajeId) {
+      if (!form.nombre.trim()) {
+        setErrorLocal(t('characters.modal.nameRequiredForUpload'))
+        return
+      }
+      const resCrear = await crearPersonaje(idProyecto, {
+        ...form,
+        nombre: form.nombre.trim(),
+      })
+      if (!resCrear?.exito || !resCrear.personaje?.id) {
+        setErrorLocal(t('characters.modal.draftCreateError'))
+        return
+      }
+      personajeId = resCrear.personaje.id
+      setPersonajeIdActual(personajeId)
+    }
+
+    const resUpload = await subirRetrato(personajeId, archivo)
+    if (resUpload?.exito && (resUpload.data?.avatar_url || resUpload.data?.portrait_url)) {
+      const urlNueva = resUpload.data.avatar_url || resUpload.data.portrait_url
+      setAvatarTemp(urlNueva)
+      setForm(prev => ({ ...prev, avatar_url: urlNueva }))
+      setMensajeExito(t('characters.modal.uploadSuccess'))
+      setTimeout(() => setMensajeExito(null), 4500)
+      onGuardadoExitoso?.(resUpload.data.personaje)
+    } else {
+      setErrorLocal(resUpload?.error || t('characters.modal.uploadError'))
     }
   }
 
   // Asignar el avatar generado como oficial del personaje
   const handleAsignarAvatarOficial = async () => {
-    if (!idProyecto || !personajeEditar?.id || !avatarTemp) return
+    if (!idProyecto || !idPersonajeActivo || !avatarTemp) return
     try {
-      const res = await actualizarPersonaje(idProyecto, personajeEditar.id, {
+      const res = await actualizarPersonaje(idProyecto, idPersonajeActivo, {
         avatar_url: avatarTemp,
         prompt_visual: promptRetrato
       })
       if (res?.exito) {
-        setMensajeExito('🌟 ¡Retrato fijado como avatar oficial!')
+        setMensajeExito(t('characters.modal.officialAvatarSet'))
         setTimeout(() => setMensajeExito(null), 3000)
         onGuardadoExitoso?.(res.personaje)
       }
     } catch (e) {
-      setErrorLocal('Error al fijar avatar oficial.')
+      setErrorLocal(t('characters.modal.officialAvatarError'))
     }
   }
 
@@ -468,10 +679,10 @@ export default function CharacterModal({
             </div>
             <div>
               <h3 className="font-titulo font-black text-lg text-[var(--mep-text)] leading-tight">
-                {modoEdicion ? `Ficha de ${form.nombre || 'Personaje'}` : 'Crear Nuevo Personaje'}
+                {modoEdicion ? t('characters.modal.editTitle', { name: form.nombre || t('characters.modal.defaultCharacterName') }) : t('characters.modal.createTitle')}
               </h3>
               <p className="text-xs text-[var(--mep-text-muted)] font-medium">
-                Diseño técnico de personajes, atuendos y retratos con Firma Visual activa.
+                {t('characters.modal.subtitle')}
               </p>
             </div>
           </div>
@@ -497,13 +708,13 @@ export default function CharacterModal({
             }`}
           >
             <FileText className="w-4 h-4" />
-            <span>1. Ficha Técnica y Rasgos</span>
+            <span>{t('characters.modal.tabSheet')}</span>
           </button>
 
           <button
             type="button"
             onClick={() => {
-              const contaminadoEnPropio = proyecto?.modo_creacion === 'propio' && esTextoContaminadoBruguera(promptRetrato)
+              const contaminadoEnPropio = proyecto?.modo_creacion === 'propio' && esTextoContaminadoLegacy(promptRetrato)
               setPromptRetrato((promptRetrato && !contaminadoEnPropio) ? promptRetrato : construirPromptSugerido())
               setPestanaActiva('retrato')
             }}
@@ -514,7 +725,7 @@ export default function CharacterModal({
             }`}
           >
             <Sparkles className="w-4 h-4 text-[var(--mep-accent)]" />
-            <span>2. Generador de Retrato (Firma Visual)</span>
+            <span>{t('characters.modal.tabPortrait')}</span>
           </button>
         </div>
 
@@ -548,19 +759,34 @@ export default function CharacterModal({
                   <div className="flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-[var(--mep-accent)]" />
                     <span className="font-titulo text-xs font-black text-[var(--mep-text)]">
-                      Asistente de Arquetipos y Creatividad Rápida
+                      {t('characters.modal.archetypeAssistantTitle')}
                     </span>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      onClick={handleCompletarFichaConIA}
+                      disabled={enriqueciendoFicha || (!form.nombre.trim() && !personajeEditar?.id)}
+                      className="px-2.5 py-1 text-xs font-titulo font-bold rounded-lg border border-[var(--mep-border)] bg-[var(--mep-surface)] hover:border-[var(--mep-accent)] text-[var(--mep-text)] flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                      title={t('characters.modal.enrichFromScriptTooltip')}
+                    >
+                      {enriqueciendoFicha ? (
+                        <RefreshCw className="w-3 h-3 animate-spin text-[var(--mep-accent)]" />
+                      ) : (
+                        <Sparkles className="w-3 h-3 text-[var(--mep-accent)]" />
+                      )}
+                      <span>{enriqueciendoFicha ? t('characters.modal.enrichingShort') : t('characters.modal.enrichFromScriptBtn')}</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={handleBarajarArquetipo}
                       className="px-2.5 py-1 text-xs font-titulo font-bold rounded-lg border border-[var(--mep-border)] bg-[var(--mep-surface)] hover:border-[var(--mep-accent)] text-[var(--mep-text)] flex items-center gap-1 cursor-pointer"
-                      title="Elegir otro arquetipo predefinido"
+                      title={t('characters.modal.shuffleArchetypeTooltip')}
                     >
                       <RotateCcw className="w-3 h-3 text-[var(--mep-accent)]" />
-                      <span>Barajar Arquetipo</span>
+                      <span>{t('characters.modal.shuffleArchetypeBtn')}</span>
                     </button>
 
                     <button
@@ -568,14 +794,14 @@ export default function CharacterModal({
                       onClick={handleGenerarIdeaIA}
                       disabled={generandoIdeaIA}
                       className="px-2.5 py-1 text-xs font-titulo font-bold rounded-lg border border-[var(--mep-accent)] bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                      title="Generar propuesta de personaje con IA según la premisa del proyecto"
+                      title={t('characters.modal.generateIdeaTooltip')}
                     >
                       {generandoIdeaIA ? (
                         <RefreshCw className="w-3 h-3 animate-spin" />
                       ) : (
                         <Sparkles className="w-3 h-3" />
                       )}
-                      <span>Generar Idea con IA</span>
+                      <span>{t('characters.modal.generateIdeaBtn')}</span>
                     </button>
                   </div>
                 </div>
@@ -588,7 +814,7 @@ export default function CharacterModal({
                           {sugerenciaArquetipo.nombre}
                         </span>
                         <span className="text-[10px] px-2 py-0.5 rounded-md border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-accent)] font-bold uppercase font-titulo">
-                          {sugerenciaArquetipo.rol}
+                          {t(`characters.roles.${sugerenciaArquetipo.rol}`, { defaultValue: sugerenciaArquetipo.rol })}
                         </span>
                       </div>
                       <button
@@ -597,11 +823,11 @@ export default function CharacterModal({
                         className="px-3 py-1 rounded-md bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] font-titulo font-black text-[11px] flex items-center gap-1 cursor-pointer"
                       >
                         <Sparkles className="w-3 h-3" />
-                        <span>Aplicar a la Ficha</span>
+                        <span>{t('characters.modal.applyToSheetBtn')}</span>
                       </button>
                     </div>
                     <p className="text-[var(--mep-text-muted)] text-[11px] leading-tight line-clamp-2">
-                      <strong className="text-[var(--mep-text)]">Físico:</strong> {sugerenciaArquetipo.descripcion_fisica} · <strong className="text-[var(--mep-text)]">Vestimenta:</strong> {sugerenciaArquetipo.vestimenta || sugerenciaArquetipo.ropa_tipica}
+                      <strong className="text-[var(--mep-text)]">{t('characters.modal.physicalShortLabel')}:</strong> {sugerenciaArquetipo.descripcion_fisica} · <strong className="text-[var(--mep-text)]">{t('characters.card.outfit')}:</strong> {sugerenciaArquetipo.vestimenta || sugerenciaArquetipo.ropa_tipica}
                     </p>
                   </div>
                 )}
@@ -611,7 +837,7 @@ export default function CharacterModal({
                 {/* Nombre del Personaje */}
                 <div className="sm:col-span-2 space-y-1">
                   <label className="text-xs font-bold text-[var(--mep-text-muted)] uppercase tracking-wider font-titulo flex items-center gap-1">
-                    <span>Nombre del Personaje</span>
+                    <span>{t('characters.modal.nameLabel')}</span>
                     <span className="text-red-500">*</span>
                   </label>
                   <input
@@ -619,7 +845,7 @@ export default function CharacterModal({
                     name="nombre"
                     value={form.nombre}
                     onChange={handleChange}
-                    placeholder="Ej: Kaelen, Lyra, Sensei Takeshi..."
+                    placeholder={t('characters.modal.namePlaceholder')}
                     className="w-full text-xs font-medium p-3 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)] font-titulo font-semibold"
                     required
                   />
@@ -628,7 +854,7 @@ export default function CharacterModal({
                 {/* Rol Narrativo */}
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-[var(--mep-text-muted)] uppercase tracking-wider font-titulo flex items-center gap-1">
-                    <span>Rol en la Historia</span>
+                    <span>{t('characters.role')}</span>
                   </label>
                   <select
                     name="rol"
@@ -648,14 +874,14 @@ export default function CharacterModal({
               {/* Descripción Física y Rasgos */}
               <div className="space-y-1">
                 <label className="text-xs font-bold text-[var(--mep-text-muted)] uppercase tracking-wider font-titulo">
-                  Descripción Física y Rasgos Clave
+                  {t('characters.modal.physicalLabel')}
                 </label>
                 <textarea
                   rows={3}
                   name="descripcion_fisica"
                   value={form.descripcion_fisica}
                   onChange={handleChange}
-                  placeholder="Silueta, peinado, color de ojos, cicatrices o marcas distintivas..."
+                  placeholder={t('characters.modal.physicalPlaceholder')}
                   className="w-full text-xs font-medium p-3 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)] leading-relaxed"
                 />
               </div>
@@ -663,14 +889,14 @@ export default function CharacterModal({
               {/* Vestimenta y Accesorios */}
               <div className="space-y-1">
                 <label className="text-xs font-bold text-[var(--mep-text-muted)] uppercase tracking-wider font-titulo">
-                  Vestimenta, Uniforme y Armas
+                  {t('characters.modal.outfitLabel')}
                 </label>
                 <textarea
                   rows={2}
                   name="ropa_tipica"
                   value={form.ropa_tipica}
                   onChange={handleChange}
-                  placeholder="Ropa habitual, gabardina, armadura, katana de fuego, guantes entintados..."
+                  placeholder={t('characters.modal.outfitPlaceholder')}
                   className="w-full text-xs font-medium p-3 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)] leading-relaxed"
                 />
               </div>
@@ -679,14 +905,14 @@ export default function CharacterModal({
                 {/* Personalidad y Actitud */}
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-[var(--mep-text-muted)] uppercase tracking-wider font-titulo">
-                    Personalidad y Actitud Dominante
+                    {t('characters.modal.personalityLabel')}
                   </label>
                   <input
                     type="text"
                     name="personalidad"
                     value={form.personalidad}
                     onChange={handleChange}
-                    placeholder="Ej: Impulsivo, leal, estratega frío, alegre..."
+                    placeholder={t('characters.modal.personalityPlaceholder')}
                     className="w-full text-xs font-medium p-3 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)]"
                   />
                 </div>
@@ -694,52 +920,56 @@ export default function CharacterModal({
                 {/* Motivación / Objetivo */}
                 <div className="space-y-1">
                   <label className="text-xs font-bold text-[var(--mep-text-muted)] uppercase tracking-wider font-titulo">
-                    Motivación u Objetivo
+                    {t('characters.modal.motivationLabel')}
                   </label>
                   <input
                     type="text"
                     name="motivacion"
                     value={form.motivacion}
                     onChange={handleChange}
-                    placeholder="Ej: Proteger a su gremio, descubrir la verdad..."
+                    placeholder={t('characters.modal.motivationPlaceholder')}
                     className="w-full text-xs font-medium p-3 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)]"
                   />
                 </div>
               </div>
 
-              {/* ADN Visual Inmutable (SDXL / ComfyUI Local) */}
-              {form.adn_visual && (
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-[var(--mep-accent)] uppercase tracking-wider font-titulo flex items-center gap-1">
-                      <Dna className="w-3.5 h-3.5" />
-                      <span>ADN Visual Inmutable (ComfyUI Local)</span>
-                    </label>
-                    {modoEdicion && (personajeEditar?.avatar_url || avatarTemp) && (
-                      <button
-                        type="button"
-                        onClick={handleCalibrarAdnModal}
-                        disabled={calibrandoAdnId === personajeEditar.id}
-                        className="text-[11px] text-[var(--mep-accent)] hover:underline font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <RefreshCw className={`w-3 h-3 ${calibrandoAdnId === personajeEditar.id ? 'animate-spin' : ''}`} />
-                        <span>Recalibrar con Visión</span>
-                      </button>
-                    )}
-                  </div>
-                  <textarea
-                    rows={2}
-                    name="adn_visual"
-                    value={form.adn_visual}
-                    onChange={handleChange}
-                    placeholder="Rasgos físicos inmutables en inglés extraídos por Ollama Visión..."
-                    className="w-full text-xs font-mono p-3 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)] leading-relaxed"
-                  />
-                  <p className="text-[11px] text-[var(--mep-text-muted)]">
-                    Tokens técnicos en inglés inyectados en cada viñeta para garantizar consistencia anatómica absoluta.
-                  </p>
+              {/* ADN Visual Inmutable (SDXL / ComfyUI Local) — siempre editable manualmente */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-[var(--mep-accent)] uppercase tracking-wider font-titulo flex items-center gap-1">
+                    <Dna className="w-3.5 h-3.5" />
+                    <span>{t('characters.card.dnaLocal')}</span>
+                  </label>
+                  {idPersonajeActivo && (form.avatar_url || avatarTemp) && (
+                    <button
+                      type="button"
+                      onClick={handleCalibrarAdnModal}
+                      disabled={calibrandoAdnId === idPersonajeActivo}
+                      className="text-[11px] text-[var(--mep-accent)] hover:underline font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${calibrandoAdnId === idPersonajeActivo ? 'animate-spin' : ''}`} />
+                      <span>{form.adn_visual ? t('characters.modal.recalibrateVisionBtn') : t('characters.modal.calibrateVisionShortBtn')}</span>
+                    </button>
+                  )}
                 </div>
-              )}
+                <textarea
+                  rows={2}
+                  name="adn_visual"
+                  value={form.adn_visual}
+                  onChange={handleChange}
+                  placeholder={t('characters.modal.dnaPlaceholder')}
+                  className="w-full text-xs font-mono p-3 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)] leading-relaxed"
+                />
+                <p className="text-[11px] text-[var(--mep-text-muted)]">
+                  {t('characters.modal.dnaHelp')}
+                </p>
+                {fichaFisicaModificada && form.adn_visual && (
+                  <div className="p-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[11px] font-medium flex items-start gap-2 mt-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                    <span>{t('characters.modal.sheetModifiedWarning')}</span>
+                  </div>
+                )}
+              </div>
 
             </form>
           )}
@@ -757,12 +987,12 @@ export default function CharacterModal({
                   <div className="space-y-1.5">
                     <label className="text-xs font-bold text-[var(--mep-text-muted)] uppercase tracking-wider font-titulo flex items-center gap-1.5">
                       <ImageIcon className="w-4 h-4 text-[var(--mep-accent)]" />
-                      <span>Formato del Retrato</span>
+                      <span>{t('characters.modal.portraitFormatLabel')}</span>
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       {[
-                        { id: '1:1', label: '1:1 (Avatar Cuadrado)', desc: '1024x1024' },
-                        { id: '3:4', label: '3:4 (Ficha Vertical)', desc: '832x1216' }
+                        { id: '1:1', label: t('characters.modal.formatSquare'), desc: '1024x1024' },
+                        { id: '3:4', label: t('characters.modal.formatVertical'), desc: '832x1216' }
                       ].map((ar) => (
                         <button
                           key={ar.id}
@@ -786,59 +1016,119 @@ export default function CharacterModal({
                     <div className="flex items-center justify-between">
                       <label className="text-xs font-bold text-[var(--mep-text-muted)] uppercase tracking-wider font-titulo flex items-center gap-1">
                         <Sliders className="w-3.5 h-3.5 text-[var(--mep-accent)]" />
-                        <span>Prompt del Retrato (Firma Visual)</span>
+                        <span>{t('characters.modal.portraitPromptLabel')}</span>
                       </label>
                       <button
                         type="button"
-                        onClick={() => setPromptRetrato(construirPromptSugerido())}
-                        className="text-[11px] text-[var(--mep-accent)] hover:underline font-bold flex items-center gap-1 cursor-pointer"
-                        title="Restaurar prompt desde la ficha"
+                        onClick={() => handleRecompilarDesdeFicha()}
+                        disabled={recompilandoPrompt}
+                        className="text-[11px] text-[var(--mep-accent)] hover:underline font-bold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                        title={t('characters.modal.recompileTooltip')}
                       >
-                        <RotateCcw className="w-3 h-3" />
-                        <span>Recompilar desde Ficha</span>
+                        <RotateCcw className={`w-3 h-3 ${recompilandoPrompt ? 'animate-spin' : ''}`} />
+                        <span>{recompilandoPrompt ? t('characters.modal.recompilingBtn') : t('characters.modal.recompileBtn')}</span>
                       </button>
                     </div>
                     <textarea
                       rows={4}
                       value={promptRetrato}
                       onChange={(e) => setPromptRetrato(e.target.value)}
-                      placeholder="Prompt visual detallado para el render en ComfyUI Local..."
+                      placeholder={t('characters.modal.portraitPromptPlaceholder')}
                       className="w-full text-xs font-mono font-medium p-3 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)] leading-relaxed"
                     />
                     <p className="text-[11px] text-[var(--mep-text-muted)]">
-                      Inyecta la descripción física, vestimenta y la Firma Visual activa del proyecto ({proyecto?.estilo_visual || proyecto?.estilo_legendario || 'Firma Activa'}).
+                      {t('characters.modal.portraitPromptHelp', { style: proyecto?.estilo_visual || proyecto?.estilo_legendario || t('characters.modal.activeSignatureFallback') })}
                     </p>
                   </div>
 
-                  {/* Aviso de descripción mínima obligatoria */}
-                  {promptRetrato.trim().length < 15 && (
-                    <div className="p-2.5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] text-[11px] font-medium flex items-start gap-2">
-                      <AlertTriangle className="w-4 h-4 text-[var(--mep-accent)] flex-shrink-0 mt-0.5" />
-                      <span>
-                        Completa primero los rasgos físicos o la vestimenta del personaje (mínimo 15 caracteres; actual: {promptRetrato.trim().length}) antes de generar el retrato.
-                      </span>
+                  {/* Aviso discreto si se editó la ficha física/vestimenta y ya había ADN calibrado */}
+                  {fichaFisicaModificada && form.adn_visual && (
+                    <div className="p-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[11px] font-medium flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                      <span>{t('characters.modal.sheetModifiedWarning')}</span>
                     </div>
                   )}
 
-                  {/* Botón de Generación */}
-                  <button
-                    type="button"
-                    onClick={handleGenerarRetrato}
-                    disabled={generandoAvatar || (!form.nombre && !personajeEditar?.nombre) || promptRetrato.trim().length < 15}
-                    className="w-full py-3 px-4 rounded-xl border border-[var(--mep-accent)] bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] font-titulo font-black text-xs shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {generandoAvatar ? (
-                      <>
-                        <RefreshCw className="w-4 h-4 animate-spin" />
-                        <span>Generando retrato con ComfyUI Local...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Sparkles className="w-4 h-4" />
-                        <span>Generar Retrato con Firma Visual</span>
-                      </>
-                    )}
-                  </button>
+                  {/* Aviso de ficha incompleta o descripción mínima con acción directa de enriquecimiento IA */}
+                  {(fichaIncompleta || promptRetrato.trim().length < 15) && (
+                    <div className="p-3 rounded-xl border border-[var(--mep-accent)]/50 bg-[var(--mep-bg)] text-[var(--mep-text)] text-[11px] font-medium space-y-2">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-[var(--mep-accent)] flex-shrink-0 mt-0.5" />
+                        <span>
+                          {fichaIncompleta
+                            ? t('characters.modal.incompleteSheetWarning', { name: form.nombre || t('characters.modal.thisCharacter'), count: textoFichaVisual.length })
+                            : t('characters.modal.shortPromptWarning', { count: promptRetrato.trim().length })}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleCompletarFichaConIA}
+                        disabled={enriqueciendoFicha || (!form.nombre.trim() && !personajeEditar?.id)}
+                        className="w-full py-2 px-3 rounded-lg border border-[var(--mep-accent)] bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] font-titulo font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        {enriqueciendoFicha ? (
+                          <>
+                            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                            <span>{t('characters.modal.enrichingLong')}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>{t('characters.modal.enrichFromScriptBtn')}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Botonera de Generación IA y Subida Externa desde PC */}
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={handleGenerarRetrato}
+                      disabled={generandoAvatar || subiendoRetrato || (!form.nombre && !personajeEditar?.nombre) || promptRetrato.trim().length < 15}
+                      className="w-full py-3 px-4 rounded-xl border border-[var(--mep-accent)] bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] font-titulo font-black text-xs shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {generandoAvatar ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 animate-spin" />
+                          <span>{t('characters.modal.generatingPortraitBtn')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-4 h-4" />
+                          <span>{t('characters.modal.generatePortraitBtn')}</span>
+                        </>
+                      )}
+                    </button>
+
+                    <input
+                      ref={fileInputRetratoRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleArchivoRetratoSeleccionado}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAbrirSelectorRetratoPC}
+                      disabled={subiendoRetrato || generandoAvatar || (!form.nombre.trim() && !idPersonajeActivo)}
+                      className="w-full py-2.5 px-4 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] hover:border-[var(--mep-accent)] text-[var(--mep-text)] font-titulo font-bold text-xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                      title={t('characters.modal.uploadFromPcTooltip')}
+                    >
+                      {subiendoRetrato ? (
+                        <>
+                          <RefreshCw className="w-4 h-4 animate-spin text-[var(--mep-accent)]" />
+                          <span>{t('characters.modal.uploadingFromPcBtn')}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-4 h-4 text-[var(--mep-accent)]" />
+                          <span>{t('characters.modal.uploadFromPcBtn')}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
 
                 </div>
 
@@ -848,7 +1138,7 @@ export default function CharacterModal({
                   <div className={`w-full ${aspectRatio === '1:1' ? 'aspect-square max-w-[220px]' : 'aspect-[3/4] max-w-[200px]'} rounded-xl overflow-hidden border border-[var(--mep-border)] bg-[var(--mep-surface)] relative group`}>
                     <img
                       src={avatarDisplay}
-                      alt={form.nombre || 'Retrato'}
+                      alt={form.nombre || t('characters.card.portraitBadge')}
                       className="w-full h-full object-cover"
                       onError={(e) => {
                         e.target.onerror = null
@@ -868,26 +1158,26 @@ export default function CharacterModal({
                         className="w-full py-2 px-2.5 rounded-lg border border-[var(--mep-accent)] bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] font-titulo font-bold text-xs flex items-center justify-center gap-1 cursor-pointer"
                       >
                         <Star className="w-3.5 h-3.5" />
-                        <span>Asignar como Avatar Oficial</span>
+                        <span>{t('characters.modal.setOfficialAvatarBtn')}</span>
                       </button>
 
-                      {modoEdicion && (
+                      {idPersonajeActivo && (
                         <button
                           type="button"
                           onClick={handleCalibrarAdnModal}
-                          disabled={calibrandoAdnId === personajeEditar.id}
+                          disabled={calibrandoAdnId === idPersonajeActivo}
                           className="w-full py-2 px-2.5 rounded-lg border border-[var(--mep-ai-border)] bg-[var(--mep-ai-bg)] hover:opacity-90 text-[var(--mep-ai-text)] font-titulo font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                          title="Extraer ADN técnico en inglés con Visión IA (Ollama)"
+                          title={t('characters.modal.calibrateDnaTooltip')}
                         >
-                          {calibrandoAdnId === personajeEditar.id ? (
+                          {calibrandoAdnId === idPersonajeActivo ? (
                             <>
                               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                              <span>Calibrando ADN con Ollama...</span>
+                              <span>{t('characters.modal.calibratingDnaModal')}</span>
                             </>
                           ) : (
                             <>
                               <Eye className="w-3.5 h-3.5 text-[var(--mep-accent)]" />
-                              <span>Calibrar ADN con Visión</span>
+                              <span>{t('characters.modal.calibrateDnaBtn')}</span>
                             </>
                           )}
                         </button>
@@ -899,14 +1189,14 @@ export default function CharacterModal({
                         className="w-full py-1.5 px-2 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-surface)] hover:border-[var(--mep-accent)] text-[var(--mep-text)] font-titulo font-bold text-xs flex items-center justify-center gap-1 cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" />
-                        <span>Descargar Retrato</span>
+                        <span>{t('characters.modal.downloadPortraitBtn')}</span>
                       </button>
 
                       {form.adn_visual && (
                         <div className="w-full p-2.5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-surface)] text-left mt-2">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--mep-accent)] font-titulo flex items-center gap-1">
                             <Dna className="w-3 h-3" />
-                            <span>ADN Visual Inmutable</span>
+                            <span>{t('characters.modal.dnaShortTitle')}</span>
                           </span>
                           <p className="text-[11px] font-mono text-[var(--mep-text-muted)] mt-1 leading-snug break-words">
                             {form.adn_visual}
@@ -916,7 +1206,7 @@ export default function CharacterModal({
                     </div>
                   ) : (
                     <p className="text-[11px] text-[var(--mep-text-muted)] text-center">
-                      Pulsa 'Generar Retrato' para crear la primera ilustración con la Firma Visual.
+                      {t('characters.modal.emptyPortraitHint')}
                     </p>
                   )}
 
@@ -936,7 +1226,7 @@ export default function CharacterModal({
             onClick={onCerrar}
             className="py-2 px-4 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-surface)] hover:border-[var(--mep-accent)] text-[var(--mep-text)] font-titulo font-bold text-xs cursor-pointer"
           >
-            Cancelar
+            {t('common.cancel')}
           </button>
 
           <button
@@ -946,7 +1236,7 @@ export default function CharacterModal({
             className="py-2.5 px-6 rounded-xl border border-[var(--mep-accent)] bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] font-titulo font-black text-xs shadow-sm transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
           >
             <Save className="w-4 h-4" />
-            <span>{guardando ? 'Guardando...' : (modoEdicion ? 'Guardar Cambios' : 'Crear Personaje')}</span>
+            <span>{guardando ? t('characters.modal.savingBtn') : (idPersonajeActivo ? t('characters.modal.saveChangesBtn') : t('characters.modal.createBtn'))}</span>
           </button>
         </div>
 

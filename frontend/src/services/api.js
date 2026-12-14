@@ -186,8 +186,19 @@ export const charactersAPI = {
   regenerarFicha: (idProyecto, idPersonaje) =>
     api.post(`/characters/${idProyecto}/${idPersonaje}/regenerar-ficha`),
 
+  enriquecerIA: (idProyecto, idPersonaje) =>
+    api.post(`/characters/${idProyecto}/${idPersonaje}/enriquecer-ia`),
+
+  compilarPromptRetrato: (idProyecto, datos = {}) =>
+    api.post(`/characters/${idProyecto}/compilar-prompt-retrato`, datos),
+
   calibrarAdnVision: (idProyecto, idPersonaje) =>
     api.post(`/projects/${idProyecto}/personajes/${idPersonaje}/calibrar-adn-vision`),
+
+  subirRetrato: (idPersonaje, formData) =>
+    api.post(`/characters/${idPersonaje}/upload-portrait`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
 }
 
 

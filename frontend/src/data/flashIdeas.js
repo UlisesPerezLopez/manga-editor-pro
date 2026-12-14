@@ -37,15 +37,20 @@ export const TIPOS_LAYOUT = [
 ]
 
 export const ANGULOS_CAMARA = [
+  'Gran plano general',
   'Plano general',
-  'Plano medio',
-  'Primer plano',
-  'Plano detalle',
-  'Plano picado',
-  'Plano contrapicado',
-  'Plano holandés / aberrante',
+  'Plano entero',
   'Plano americano',
-  'Plano panorámico'
+  'Plano medio',
+  'Plano medio corto',
+  'Primer plano',
+  'Primerísimo primer plano',
+  'Plano detalle',
+  'Picado',
+  'Contrapicado',
+  'Plano cenital',
+  'Plano nadir',
+  'Plano holandés'
 ]
 
 export const ESTILO_A_GENERO = {

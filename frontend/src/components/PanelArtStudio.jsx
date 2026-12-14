@@ -30,7 +30,8 @@ import {
   ChevronUp,
   Move,
   ZoomIn,
-  Plus
+  Plus,
+  Trash2
 } from 'lucide-react'
 import { chaptersAPI, vinetasAPI, charactersAPI, obtenerUrlImagen } from '../services/api'
 import useCharacterStore from '../store/characterStore'
@@ -107,9 +108,111 @@ const extraerDatosVineta = (capIdOrNum, pNum, vNum, listaCapitulos, storeGuiones
     plano: vineta.plano || vineta.angulo_camara || vineta.encuadre || "Plano General (Wide Shot)",
     dialogo: vineta.dialogo || vineta.texto_dialogo || vineta.narracion || "",
     imagen_url: vineta.imagen_url || vineta.url || null,
-    personajes: vineta.personajes || [],
+    personajes: Array.isArray(vineta.personajes_en_escena) && vineta.personajes_en_escena.length > 0
+      ? vineta.personajes_en_escena
+      : (Array.isArray(vineta.personajes) ? vineta.personajes : []),
     prompt_usado: vineta.prompt_usado || ""
   }
+}
+
+// Normaliza texto eliminando diacríticos y pasando a minúsculas para coincidencia exacta de nombres
+const normalizarTextoBusqueda = (texto) =>
+  String(texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+
+const escaparRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+// Auto-selección estricta por viñeta:
+// 1) Marca ÚNICAMENTE los personajes del elenco cuyo nombre aparezca explícitamente en `descripcionVisual`.
+// 2) Si `descripcionVisual` no está vacía y NO menciona a ningún personaje del elenco (ej. paisaje puro),
+//    devuelve [] (0 personajes activos), salvo coincidencia parcial explícita con algún token de `fallbackNombres`.
+// 3) Solo si `descripcionVisual` está completamente vacía, recurre a `fallbackNombres` (`personajes_en_escena`).
+const detectarPersonajesEnDescripcion = (descripcionVisual, listaPersonajes = [], fallbackNombres = []) => {
+  if (!Array.isArray(listaPersonajes) || listaPersonajes.length === 0) return []
+
+  const descNorm = normalizarTextoBusqueda(descripcionVisual)
+  if (descNorm.trim()) {
+    // Contar frecuencia de primeros nombres para evitar falsos positivos cuando dos personajes comparten nombre
+    const conteoPrimerNombre = new Map()
+    listaPersonajes.forEach((p) => {
+      const primer = normalizarTextoBusqueda(p?.nombre).trim().split(/\s+/)[0]
+      if (primer && primer.length >= 3) {
+        conteoPrimerNombre.set(primer, (conteoPrimerNombre.get(primer) || 0) + 1)
+      }
+    })
+
+    const menciones = []
+    listaPersonajes.forEach((p) => {
+      const nomNorm = normalizarTextoBusqueda(p?.nombre).trim()
+      if (!nomNorm) return
+
+      const tokensCandidatos = [nomNorm]
+      const primer = nomNorm.split(/\s+/)[0]
+      if (primer && primer !== nomNorm && primer.length >= 3 && conteoPrimerNombre.get(primer) === 1) {
+        tokensCandidatos.push(primer)
+      }
+
+      let primeraPos = -1
+      for (const tok of tokensCandidatos) {
+        const re = new RegExp(`(?:^|[^a-z0-9])${escaparRegex(tok)}(?=$|[^a-z0-9])`, 'i')
+        const m = re.exec(descNorm)
+        if (m) {
+          const pos = m.index
+          if (primeraPos === -1 || pos < primeraPos) {
+            primeraPos = pos
+          }
+        }
+      }
+      if (primeraPos !== -1) {
+        menciones.push({ id: p.id, pos: primeraPos })
+      }
+    })
+
+    if (menciones.length > 0) {
+      menciones.sort((a, b) => a.pos - b.pos)
+      return menciones.map((m) => m.id)
+    }
+
+    // Si hay descripción visual pero ningún personaje del elenco fue mencionado,
+    // solo aceptar `fallbackNombres` cuando algún token (>=3 letras) del nombre aparezca en la descripción.
+    // Así los paisajes puros sin personajes (ej. "Cielo negro iluminado por relámpagos...") quedan en 0 activos.
+    if (Array.isArray(fallbackNombres) && fallbackNombres.length > 0) {
+      const nombresNorm = fallbackNombres
+        .filter((n) => typeof n === 'string' && n.trim())
+        .map((n) => normalizarTextoBusqueda(n).trim())
+      const coincidenciasParciales = listaPersonajes
+        .filter((p) => {
+          const nomNorm = normalizarTextoBusqueda(p?.nombre).trim()
+          if (!nomNorm || !nombresNorm.some((n) => n === nomNorm)) return false
+          const palabras = nomNorm.split(/\s+/).filter((w) => w.length >= 3)
+          return palabras.some((w) => {
+            const re = new RegExp(`(?:^|[^a-z0-9])${escaparRegex(w)}(?=$|[^a-z0-9])`, 'i')
+            return re.test(descNorm)
+          })
+        })
+        .map((p) => p.id)
+      return coincidenciasParciales
+    }
+
+    return []
+  }
+
+  // Fallback completo únicamente cuando `descripcionVisual` está vacía
+  if (Array.isArray(fallbackNombres) && fallbackNombres.length > 0) {
+    const nombresNorm = fallbackNombres
+      .filter((n) => typeof n === 'string' && n.trim())
+      .map((n) => normalizarTextoBusqueda(n).trim())
+    return listaPersonajes
+      .filter((p) => {
+        const nomNorm = normalizarTextoBusqueda(p?.nombre).trim()
+        return nomNorm && nombresNorm.some((n) => n === nomNorm)
+      })
+      .map((p) => p.id)
+  }
+
+  return []
 }
 
 const ENCUADRES_CAMARA = [
@@ -149,6 +252,25 @@ const normalizarEncuadre = (valor) => {
   if (low.includes('primer plano') || low.includes('close-up') || low.includes('closeup')) return 'Primer Plano (PP)'
   if (low.includes('detalle') || low.includes('detail')) return 'Plano Detalle (PD)'
   return 'Plano Medio (PM)'
+}
+
+const esCamaraIncompatibleConPoseCuerpoEntero = (plano, angulo, poseId) => {
+  if (!poseId) return false
+  const pLow = String(plano || '').toLowerCase()
+  const aLow = String(angulo || '').toLowerCase()
+  const esPlanoCerrado =
+    pLow.includes('primer plano') ||
+    pLow.includes('(pp)') ||
+    pLow.includes('primerísimo') ||
+    pLow.includes('primerisimo') ||
+    pLow.includes('(ppp)') ||
+    pLow.includes('plano detalle') ||
+    pLow.includes('(pd)')
+  const esPOV = aLow.includes('subjetiv') || aLow.includes('pov')
+  const esCenital = aLow.includes('cenital') || aLow.includes('desde arriba')
+  if (esPlanoCerrado || esPOV) return true
+  if (esCenital && poseId !== 'pose_h13') return true
+  return false
 }
 
 const ASPECT_RATIOS = [
@@ -193,6 +315,7 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
   const { aiMode, providerMode, estadoIA, verificarEstadoIA } = useAiStore()
   const esLocal = providerMode === 'local' || aiMode === 'local'
   const [mostrarGuiaPrompts, setMostrarGuiaPrompts] = useState(false)
+  const [avisoPoseDesactivada, setAvisoPoseDesactivada] = useState(false)
 
   const projectId = proyecto?.id ? Number(proyecto.id) : null
   const modo = proyecto?.modo_creacion || 'propio'
@@ -236,6 +359,7 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
   const [guardando, setGuardando] = useState(false)
   const [creandoPagina, setCreandoPagina] = useState(false)
   const [creandoVineta, setCreandoVineta] = useState(false)
+  const [eliminandoVineta, setEliminandoVineta] = useState(false)
   const [notificacionExito, setNotificacionExito] = useState(null)
   const [errorMensaje, setErrorMensaje] = useState(null)
   const [lightboxAbierto, setLightboxAbierto] = useState(false)
@@ -289,6 +413,13 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
   const handleSeleccionarPose = (pose, orientacion) => {
     if (!pose || poseSeleccionadaId === pose.id) {
       setVinetaEstudio(claveActual, { pose_id: null })
+      setAvisoPoseDesactivada(false)
+      return
+    }
+
+    if (esCamaraIncompatibleConPoseCuerpoEntero(planoSeleccionado, anguloSeleccionado, pose.id)) {
+      setVinetaEstudio(claveActual, { pose_id: null })
+      setAvisoPoseDesactivada(true)
       return
     }
 
@@ -301,6 +432,7 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
       }
     }
 
+    setAvisoPoseDesactivada(false)
     setVinetaEstudio(claveActual, {
       pose_id: pose.id,
       aspect_ratio: nuevoRatio
@@ -524,6 +656,129 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
     }
   }
 
+  // Eliminar una ranura de viñeta sobrante en la página indicada, renumerando 1..N y persistiendo en el capítulo
+  const handleEliminarVineta = async (targetPagNum = pagNum, targetVinNum = vinNum) => {
+    if (!projectId || eliminandoVineta) return
+    const cap = capitulos.find(c => parsearNumeroSeguro(c.numero) === capNum) || null
+    if (!cap) return
+
+    // Construir copia mutable de guion_json desde store o BD
+    const candStore = capitulosGuiones?.[cap.id] || capitulosGuiones?.[cap.numero]
+    let guionOrig =
+      candStore && (!projectId || candStore._proyectoId === undefined || Number(candStore._proyectoId) === projectId)
+        ? candStore
+        : null
+    if (!guionOrig && cap.guion_json) {
+      try {
+        guionOrig = typeof cap.guion_json === 'string' ? JSON.parse(cap.guion_json) : cap.guion_json
+      } catch {
+        guionOrig = null
+      }
+    }
+
+    const guionClon =
+      guionOrig && typeof guionOrig === 'object' && !Array.isArray(guionOrig)
+        ? JSON.parse(JSON.stringify(guionOrig))
+        : {
+            titulo_capitulo: cap.titulo || `Capítulo ${capNum}`,
+            sinopsis: cap.sinopsis || '',
+            escenas: Array.isArray(guionOrig) ? JSON.parse(JSON.stringify(guionOrig)) : [],
+          }
+
+    const claveColeccion = Array.isArray(guionClon.escenas)
+      ? 'escenas'
+      : Array.isArray(guionClon.paginas)
+        ? 'paginas'
+        : 'escenas'
+    if (!Array.isArray(guionClon[claveColeccion])) {
+      guionClon[claveColeccion] = []
+    }
+    const listaPaginas = guionClon[claveColeccion]
+    let pagIdx = listaPaginas.findIndex(
+      p => Number(p?.numero ?? p?.numero_pagina ?? p?.pagina ?? p?.num) === Number(targetPagNum)
+    )
+    if (pagIdx < 0 && listaPaginas[Number(targetPagNum) - 1]) {
+      pagIdx = Number(targetPagNum) - 1
+    }
+    if (pagIdx < 0) return
+
+    const pagObj = listaPaginas[pagIdx]
+    const vinetasPag = Array.isArray(pagObj.vinetas) ? pagObj.vinetas : []
+    if (vinetasPag.length <= 1) return
+
+    let vinIdx = vinetasPag.findIndex(
+      v => Number(v?.numero ?? v?.vineta ?? v?.num) === Number(targetVinNum)
+    )
+    if (vinIdx < 0 && vinetasPag[Number(targetVinNum) - 1]) {
+      vinIdx = Number(targetVinNum) - 1
+    }
+    if (vinIdx < 0) return
+
+    const claveTarget = `${projectId}_${capNum}_${targetPagNum}_${targetVinNum}`
+    const tieneImg = Boolean(
+      vinetasEstudio?.[claveTarget]?.imagen_url ||
+        vinetasPag[vinIdx]?.imagen_url ||
+        (Number(targetPagNum) === Number(pagNum) && Number(targetVinNum) === Number(vinNum) && imagenGenerada)
+    )
+    if (tieneImg) {
+      const ok = window.confirm(
+        `La Viñeta ${targetVinNum} (Página ${targetPagNum}) ya tiene una ilustración generada. ¿Seguro que deseas eliminarla junto con su ranura?`
+      )
+      if (!ok) return
+    }
+
+    setEliminandoVineta(true)
+    setErrorMensaje(null)
+    try {
+      if (tieneImg) {
+        try {
+          await vinetasAPI.borrarImagenVineta(projectId, capNum, targetPagNum, targetVinNum)
+        } catch (errImg) {
+          console.warn('[PanelArtStudio] Aviso al purgar imagen previa de viñeta eliminada:', errImg)
+        }
+      }
+
+      // Eliminar viñeta y renumerar 1..N en la página
+      const vinetasRestantes = vinetasPag
+        .filter((_, idx) => idx !== vinIdx)
+        .map((v, idx) => ({
+          ...v,
+          numero: idx + 1,
+        }))
+      pagObj.vinetas = vinetasRestantes
+
+      // Mantener sincronizada la colección gemela si existieran ambas ('escenas' y 'paginas')
+      if (claveColeccion === 'escenas' && Array.isArray(guionClon.paginas) && guionClon.paginas[pagIdx]) {
+        guionClon.paginas[pagIdx].vinetas = JSON.parse(JSON.stringify(vinetasRestantes))
+      } else if (claveColeccion === 'paginas' && Array.isArray(guionClon.escenas) && guionClon.escenas[pagIdx]) {
+        guionClon.escenas[pagIdx].vinetas = JSON.parse(JSON.stringify(vinetasRestantes))
+      }
+
+      await chaptersAPI.actualizarCapitulo(projectId, cap.id, {
+        guion_json: guionClon,
+      })
+
+      removerImagenVineta(claveTarget)
+      setGuionCapitulo(cap.numero, guionClon, projectId)
+      await Promise.all([
+        cargarCapitulosProyecto(true),
+        cargarVinetasCatalogo(projectId),
+      ])
+
+      const nuevoIndiceValido = Math.max(1, Math.min(Number(targetVinNum) - 1 || 1, vinetasRestantes.length))
+      if (Number(targetPagNum) === Number(pagNum)) {
+        setVinetaSeleccionadaNum(nuevoIndiceValido)
+      }
+      setNotificacionExito(`🗑️ Viñeta ${targetVinNum} eliminada de la Página ${targetPagNum} (${vinetasRestantes.length} restantes).`)
+      setTimeout(() => setNotificacionExito(null), 3500)
+    } catch (err) {
+      console.error('[PanelArtStudio] Error eliminando viñeta:', err)
+      setErrorMensaje(err.response?.data?.detail || err.message || 'No se pudo eliminar la viñeta.')
+    } finally {
+      setEliminandoVineta(false)
+    }
+  }
+
   // Obtener el objeto del capítulo activo
   const capituloActivo = useMemo(() => {
     return capitulos.find(c => parsearNumeroSeguro(c.numero) === capNum) || null
@@ -591,25 +846,43 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
     return [1, 2, 3, 4]
   }, [capitulos, capNum, pagNum, capitulosGuiones, projectId])
 
-  // Hidratación reactiva desde guion_json al seleccionar viñeta o al cargar capítulos
+  // Hidratación reactiva desde guion_json y auto-selección estricta de personajes al cambiar de viñeta
   useEffect(() => {
     if (!projectId || !claveActual || !capitulos || capitulos.length === 0) return
 
     const vinetaGuardada = vinetasEstudio[claveActual]
+    const datosGuion = extraerDatosVineta(capNum, pagNum, vinNum, capitulos, capitulosGuiones, projectId)
 
-    // Si ya tiene contenido manual o imagen en el store global, no sobreescribir
+    // Si ya tiene contenido o imagen en el store global, preservar texto/imagen;
+    // pero si el usuario NO guardó una selección manual de personajes, aplicar auto-selección estricta por descripcion_visual
     if (vinetaGuardada?.descripcion || vinetaGuardada?.imagen_url) {
+      if (!vinetaGuardada.personajes_manual && personajes.length > 0) {
+        const descReferencia = vinetaGuardada.descripcion || datosGuion?.descripcion || ""
+        const idsEstrictos = detectarPersonajesEnDescripcion(
+          descReferencia,
+          personajes,
+          datosGuion?.personajes || []
+        )
+        const actuales = Array.isArray(vinetaGuardada.personajes_ids) ? vinetaGuardada.personajes_ids : []
+        const cambio =
+          idsEstrictos.length !== actuales.length ||
+          idsEstrictos.some((id, idx) => id !== actuales[idx])
+        if (cambio) {
+          setVinetaEstudio(claveActual, {
+            personajes_ids: idsEstrictos,
+            personajes_manual: false
+          })
+        }
+      }
       return
     }
 
-    const datosGuion = extraerDatosVineta(capNum, pagNum, vinNum, capitulos, capitulosGuiones, projectId)
     if (datosGuion) {
-      let idsPersonajes = datosGuion.personajes_ids || []
-      if (idsPersonajes.length === 0 && datosGuion.personajes && Array.isArray(datosGuion.personajes) && personajes.length > 0) {
-        idsPersonajes = personajes
-          .filter(p => datosGuion.personajes.some(nom => typeof nom === 'string' && nom.toLowerCase() === p.nombre.toLowerCase()))
-          .map(p => p.id)
-      }
+      const idsPersonajes = detectarPersonajesEnDescripcion(
+        datosGuion.descripcion || "",
+        personajes,
+        datosGuion.personajes || []
+      )
 
       setVinetaEstudio(claveActual, {
         descripcion: datosGuion.descripcion || "",
@@ -617,22 +890,46 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
         dialogo: datosGuion.dialogo || "",
         imagen_url: datosGuion.imagen_url || null,
         personajes_ids: idsPersonajes,
+        personajes_manual: false,
         prompt_usado: datosGuion.prompt_usado || ""
       })
     }
-  }, [claveActual, capitulos?.length]) // Dependencias seguras sin bucle reactivo
+  }, [claveActual, capitulos?.length, personajes?.length]) // Dependencias seguras sin bucle reactivo
 
   // Sincronizadores de inputs con el store global de Zustand
   const handleDescripcionChange = (e) => {
     setVinetaEstudio(claveActual, { descripcion: e.target.value })
   }
 
+  // Guardrail automático Cámara vs. Pose ControlNet: evita deformaciones en Primer Plano / POV / Cenital
+  useEffect(() => {
+    if (!claveActual || !poseSeleccionadaId) return
+    if (esCamaraIncompatibleConPoseCuerpoEntero(planoSeleccionado, anguloSeleccionado, poseSeleccionadaId)) {
+      setVinetaEstudio(claveActual, { pose_id: null })
+      setAvisoPoseDesactivada(true)
+    }
+  }, [claveActual, planoSeleccionado, anguloSeleccionado, poseSeleccionadaId, setVinetaEstudio])
+
   const handlePlanoChange = (e) => {
-    setVinetaEstudio(claveActual, { plano: e.target.value })
+    const nuevoPlano = e.target.value
+    if (poseSeleccionadaId && esCamaraIncompatibleConPoseCuerpoEntero(nuevoPlano, anguloSeleccionado, poseSeleccionadaId)) {
+      setVinetaEstudio(claveActual, { plano: nuevoPlano, pose_id: null })
+      setAvisoPoseDesactivada(true)
+      return
+    }
+    setAvisoPoseDesactivada(false)
+    setVinetaEstudio(claveActual, { plano: nuevoPlano })
   }
 
   const handleAnguloChange = (e) => {
-    setVinetaEstudio(claveActual, { angulo: e.target.value })
+    const nuevoAngulo = e.target.value
+    if (poseSeleccionadaId && esCamaraIncompatibleConPoseCuerpoEntero(planoSeleccionado, nuevoAngulo, poseSeleccionadaId)) {
+      setVinetaEstudio(claveActual, { angulo: nuevoAngulo, pose_id: null })
+      setAvisoPoseDesactivada(true)
+      return
+    }
+    setAvisoPoseDesactivada(false)
+    setVinetaEstudio(claveActual, { angulo: nuevoAngulo })
   }
 
   const handleFuerzaLoraChange = (e) => {
@@ -655,13 +952,13 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
     return LEGENDARY_STYLES.find(s => s.id === cleanId || s.id === proyecto.estilo_legendario)
   }, [proyecto?.estilo_legendario])
 
-  // Toggle de personaje en escena en el store de Zustand
+  // Toggle de personaje en escena en el store de Zustand (marca selección manual explícita del usuario)
   const togglePersonaje = (personajeId) => {
     const actuales = vinetaActiva.personajes_ids || []
     const nuevos = actuales.includes(personajeId)
       ? actuales.filter(id => id !== personajeId)
       : [...actuales, personajeId]
-    setVinetaEstudio(claveActual, { personajes_ids: nuevos })
+    setVinetaEstudio(claveActual, { personajes_ids: nuevos, personajes_manual: true })
   }
   const handleTogglePersonaje = togglePersonaje
 
@@ -1136,6 +1433,25 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
                   <Plus className="w-3.5 h-3.5" />
                   <span>{creandoVineta ? 'Añadiendo...' : 'Viñeta'}</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => handleEliminarVineta(pagNum, vinNum)}
+                  disabled={eliminandoVineta || vinetasDisponibles.length <= 1}
+                  title={
+                    vinetasDisponibles.length <= 1
+                      ? 'Una página debe mantener al menos 1 viñeta'
+                      : `Eliminar la Viñeta ${vinNum} de la Página ${pagNum}`
+                  }
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-titulo font-bold border transition-all cursor-pointer flex items-center gap-1 disabled:opacity-40 disabled:cursor-not-allowed hover:opacity-90"
+                  style={{
+                    backgroundColor: 'var(--mep-bg)',
+                    borderColor: 'var(--mep-border)',
+                    color: 'var(--mep-danger, #ef4444)',
+                  }}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{eliminandoVineta ? 'Eliminando...' : 'Eliminar Viñeta'}</span>
+                </button>
               </div>
             </div>
 
@@ -1204,6 +1520,13 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
                 </select>
               </div>
             </div>
+
+            {/* Aviso guardrail automático: Pose desactivada en Primer Plano / POV / Cenital */}
+            {avisoPoseDesactivada && (
+              <div className="text-[11px] leading-snug text-[#9E6B3B] dark:text-amber-300 bg-[#F6EFE2] dark:bg-amber-950/40 border border-[#E2D0B4] dark:border-amber-700/60 rounded-lg px-2.5 py-2 font-titulo">
+                Pose de cuerpo entero desactivada automáticamente para evitar deformaciones en Primer Plano / POV / Cenital.
+              </div>
+            )}
 
             {/* Aviso informativo no bloqueante si se combina Plano Holandés con una pose recta */}
             {/holand[eé]s|dutch/i.test(`${anguloSeleccionado || ''} ${planoSeleccionado || ''}`) &&
@@ -1365,28 +1688,154 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
             }}
           >
             
-            <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: 'var(--mep-border)' }}>
+            <div className="flex flex-wrap items-center justify-between gap-1.5 border-b pb-2" style={{ borderColor: 'var(--mep-border)' }}>
               <div className="flex items-center gap-1.5">
                 <Users className="w-3.5 h-3.5" style={{ color: 'var(--mep-accent)' }} />
                 <span className="font-titulo text-xs font-black uppercase tracking-wider">
                   Personajes en Escena (Anti-Alucinación)
                 </span>
               </div>
-              <span
-                className="text-[10px] px-2 py-0.5 rounded-full font-bold font-mono border"
-                style={{
-                  backgroundColor: 'var(--mep-ai-bg)',
-                  borderColor: 'var(--mep-ai-border)',
-                  color: 'var(--mep-ai-text)',
-                }}
-              >
-                {personajesSeleccionados.length} activos
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(() => {
+                  const esEncuadreCompatibleFace = !/gran plano general|\(gpg\)|plano general|\(pg\)|plano detalle|\(pd\)/i.test(
+                    planoSeleccionado || ''
+                  )
+                  if (!esEncuadreCompatibleFace) return null
+                  const estilosAnimagineUI = new Set([
+                    'kodomo_aventura',
+                    'shonen_legendario',
+                    'shojo_mistico',
+                    'isekai_fantasia',
+                    'mecha_clasico',
+                    'anime_pastoral',
+                    'belleza_melancolica',
+                    'cosmos_mitologico',
+                    'gotico_vampirico',
+                    'cyberpunk_90s',
+                    'cyberpunk_209x',
+                    'seinen_psicologico',
+                  ])
+                  const estiloActivoUI = String(proyecto?.estilo_visual || proyecto?.estilo_legendario || '')
+                    .replace(/^(legendario_|aleatorio_)/i, '')
+                    .trim()
+                    .toLowerCase()
+                  const esEstiloAnimagineUI = estilosAnimagineUI.has(estiloActivoUI)
+                  const tieneRetratoReal = (charObj) =>
+                    Boolean(
+                      charObj?.avatar_url &&
+                        String(charObj.avatar_url).replace(/\\/g, '/').toLowerCase().includes('uploads/')
+                    )
+
+                  if (personajesSeleccionados.length === 1) {
+                    if (esEstiloAnimagineUI) return null
+                    const charUnico = personajes.find((p) => p.id === personajesSeleccionados[0])
+                    if (!tieneRetratoReal(charUnico)) return null
+                    return (
+                      <span
+                        className="text-[10px] px-2 py-0.5 rounded-full font-bold font-titulo border"
+                        style={{
+                          backgroundColor: 'var(--mep-bg)',
+                          borderColor: 'var(--mep-accent)',
+                          color: 'var(--mep-accent)',
+                        }}
+                        title="Bloqueo de identidad facial activo con ip-adapter-plus-face SDXL sobre el retrato oficial"
+                      >
+                        🔒 Identidad Facial Activa ({charUnico.nombre})
+                      </span>
+                    )
+                  }
+
+                  if (personajesSeleccionados.length === 2) {
+                    const char1 = personajes.find((p) => p.id === personajesSeleccionados[0])
+                    const char2 = personajes.find((p) => p.id === personajesSeleccionados[1])
+                    if (!char1 || !char2) return null
+                    if (esEstiloAnimagineUI) {
+                      return (
+                        <span
+                          className="text-[10px] px-2 py-0.5 rounded-full font-bold font-titulo border"
+                          style={{
+                            backgroundColor: 'var(--mep-bg)',
+                            borderColor: 'var(--mep-accent)',
+                            color: 'var(--mep-accent)',
+                          }}
+                          title="Condicionamiento de texto regional izquierda/derecha activo en Animagine XL 4.0 (sin plus-face)"
+                        >
+                          🎯 Separación Regional Activa ({char1.nombre} + {char2.nombre})
+                        </span>
+                      )
+                    }
+                    if (!tieneRetratoReal(char1) || !tieneRetratoReal(char2)) return null
+                    return (
+                      <span
+                        className="text-[10px] px-2 py-0.5 rounded-full font-bold font-titulo border"
+                        style={{
+                          backgroundColor: 'var(--mep-bg)',
+                          borderColor: 'var(--mep-accent)',
+                          color: 'var(--mep-accent)',
+                        }}
+                        title="Bloqueo de identidad facial regional (izquierda/derecha con attn_mask) activo para ambos personajes"
+                      >
+                        🔒 Identidad Regional Activa ({char1.nombre} + {char2.nombre})
+                      </span>
+                    )
+                  }
+
+                  return null
+                })()}
+                <span
+                  className="text-[10px] px-2 py-0.5 rounded-full font-bold font-mono border"
+                  style={{
+                    backgroundColor: 'var(--mep-ai-bg)',
+                    borderColor: 'var(--mep-ai-border)',
+                    color: 'var(--mep-ai-text)',
+                  }}
+                >
+                  {personajesSeleccionados.length} activos
+                </span>
+              </div>
             </div>
 
             <p className="text-[11px] leading-tight" style={{ color: 'var(--mep-text-muted)' }}>
               Marca los personajes presentes en esta viñeta para anclar automáticamente sus rasgos físicos y vestimenta en el prompt.
             </p>
+
+            {personajesSeleccionados.length >= 2 &&
+              /primer\s+plano|\(pp\)|primer[íi]simo|\(ppp\)/i.test(planoSeleccionado || '') && (
+                <div
+                  className="p-2.5 rounded-xl border text-[11px] leading-snug flex items-start gap-2"
+                  style={{
+                    backgroundColor: 'var(--mep-bg)',
+                    borderColor: 'var(--mep-accent)',
+                    color: 'var(--mep-text)',
+                  }}
+                >
+                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" style={{ color: 'var(--mep-accent)' }} />
+                  <span>
+                    Con <strong>{personajesSeleccionados.length} personajes</strong> en <strong>{planoSeleccionado}</strong> las caras pueden superponerse. Recomendamos usar <strong>Plano Medio (PM)</strong> o <strong>Plano Americano (PA)</strong> para una composición limpia.
+                  </span>
+                </div>
+              )}
+
+            {personajesSeleccionados.length === 2 &&
+              aspectRatioSeleccionado === '1:1' &&
+              !poseSeleccionadaId &&
+              /plano americano|3\/4|\(pa\)|plano entero|\(pe\)|plano medio|\(pm\)|\(pmc\)/i.test(
+                planoSeleccionado || ''
+              ) && (
+                <div
+                  className="p-2.5 rounded-xl border text-[11px] leading-snug flex items-start gap-2"
+                  style={{
+                    backgroundColor: 'var(--mep-bg)',
+                    borderColor: 'var(--mep-border)',
+                    color: 'var(--mep-text)',
+                  }}
+                >
+                  <Sparkles className="w-4 h-4 flex-shrink-0 mt-0.5" style={{ color: 'var(--mep-accent)' }} />
+                  <span>
+                    Consejo: para 2 personajes, usa formato <strong>4:3 / 16:9</strong> o una <strong>pose OpenPose (2)</strong> para mejor separación.
+                  </span>
+                </div>
+              )}
 
             {personajes.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[220px] overflow-y-auto pr-1 custom-scrollbar">
@@ -2022,6 +2471,8 @@ export default function PanelArtStudio({ proyecto, onActualizar }) {
             }}
             onAgregarVineta={(targetPagNum) => handleAgregarVineta(targetPagNum)}
             creandoVineta={creandoVineta}
+            onEliminarVineta={(targetPagNum, targetVinNum) => handleEliminarVineta(targetPagNum, targetVinNum)}
+            eliminandoVineta={eliminandoVineta}
             onMaquetarPagina={(pNum) => {
               if (proyecto?.id) {
                 navigate(`/editor/${proyecto.id}?tab=vinetas&cap=${capNum}&pag=${pNum}`)

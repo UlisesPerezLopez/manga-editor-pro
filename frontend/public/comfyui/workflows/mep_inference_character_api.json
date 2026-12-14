@@ -1,7 +1,7 @@
 {
   "10": {
     "inputs": {
-      "text": "mep_raices_de_ceniza_style, 2d semi-realistic historical anime illustration, natural balanced human proportions, solo character, full body shot of a 16th century Spanish scholar in his thirties with messy dark brown hair, short trimmed beard and round wire-rimmed glasses wearing a dark brown buttoned coat, dark trousers and leather boots standing firmly on a sunlit cobblestone town square with empty hands, warm historic stone buildings and clear sky in background, clean delicate thin dark brown lineart, smooth soft cel shading",
+      "text": "high detail manga illustration, solo character, dynamic composition",
       "clip": [
         "17",
         1
@@ -105,7 +105,7 @@
   },
   "17": {
     "inputs": {
-      "lora_name": "mep_raices_de_ceniza.safetensors",
+      "lora_name": "mep_anime_pastoral.safetensors",
       "strength_model": 0.85,
       "strength_clip": 0.6,
       "model": [
@@ -137,7 +137,7 @@
   },
   "20": {
     "inputs": {
-      "image": "Isabel y Antonio junto al Galeón.png"
+      "image": "mep_styles/anime_pastoral/ghibli1.webp"
     },
     "class_type": "LoadImage",
     "_meta": {
@@ -221,7 +221,7 @@
   },
   "48": {
     "inputs": {
-      "image": "Gemini_Generated_Image_i55zuzi55zuzi55z.png"
+      "image": "mep_styles/anime_pastoral/ghibli5.webp"
     },
     "class_type": "LoadImage",
     "_meta": {
@@ -383,7 +383,7 @@
   },
   "56": {
     "inputs": {
-      "image": "Duarte.png"
+      "image": "mep_poses/pose_v01.jpg"
     },
     "class_type": "LoadImage",
     "_meta": {
@@ -392,7 +392,7 @@
   },
   "58": {
     "inputs": {
-      "image": "Antonio.png"
+      "image": "mep_styles/anime_pastoral/ghibli1.webp"
     },
     "class_type": "LoadImage",
     "_meta": {

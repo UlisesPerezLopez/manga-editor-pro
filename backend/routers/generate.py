@@ -15,7 +15,7 @@ from models.schemas import (
     MejorarDialogoRequest,
     MensajeRespuesta
 )
-from services.text_engine import text_engine
+from services.text_engine import text_engine, construir_contexto_narrativo
 from services.image_engine import image_engine
 from utils.dependencies import get_current_user
 
@@ -35,6 +35,17 @@ async def generar_sinopsis(
     provider_mode = os.getenv("AI_PROVIDER_MODE", "local").lower()
     modo_ai = "local" if provider_mode == "local" else (getattr(usuario_actual, "ai_mode", "local") or "local")
     t0 = time.time()
+    contexto_narrativo = ""
+    estilo_visual = datos.estilo_visual
+    if datos.id_proyecto:
+        proyecto_ctx = db.query(Proyecto).filter(
+            Proyecto.id == datos.id_proyecto,
+            Proyecto.id_usuario == usuario_actual.id
+        ).first()
+        if proyecto_ctx:
+            contexto_narrativo = construir_contexto_narrativo(db, proyecto_ctx.id)
+            estilo_visual = estilo_visual or proyecto_ctx.estilo_visual or proyecto_ctx.estilo_legendario
+
     try:
         resultado = await text_engine.generar_sinopsis_proyecto(
             titulo=datos.titulo,
@@ -42,7 +53,9 @@ async def generar_sinopsis(
             tono=datos.tono,
             premisa=datos.premisa,
             num_capitulos=datos.num_capitulos,
-            modo=modo_ai
+            modo=modo_ai,
+            contexto_narrativo=contexto_narrativo,
+            estilo_visual=estilo_visual,
         )
         latency_ms = max(1, int((time.time() - t0) * 1000))
         telemetria = dict(getattr(text_engine, "last_telemetry", None) or {})
@@ -115,8 +128,11 @@ async def generar_capitulo(
     personajes_lista = [
         {
             "nombre": p.nombre,
+            "rol": p.rol,
             "descripcion_fisica": p.descripcion_fisica,
-            "personalidad": p.personalidad
+            "ropa_tipica": p.ropa_tipica,
+            "personalidad": p.personalidad,
+            "motivacion": p.motivacion,
         }
         for p in personajes
     ]
@@ -128,9 +144,15 @@ async def generar_capitulo(
     ).order_by(Capitulo.numero).all()
 
     caps_anteriores_lista = [
-        {"numero": c.numero, "sinopsis": c.sinopsis}
+        {"numero": c.numero, "titulo": c.titulo, "sinopsis": c.sinopsis}
         for c in capitulos_anteriores
     ]
+
+    contexto_narrativo = construir_contexto_narrativo(
+        db=db,
+        proyecto_id=datos.id_proyecto,
+        capitulo_actual_num=datos.numero_capitulo,
+    )
 
     t_cap_start = time.time()
     try:
@@ -143,7 +165,10 @@ async def generar_capitulo(
             personajes=personajes_lista,
             capitulos_anteriores=caps_anteriores_lista,
             system_prompt_estilo=proyecto.system_prompt_maestro,
-            modo=modo_ai
+            modo=modo_ai,
+            contexto_narrativo=contexto_narrativo,
+            num_paginas_objetivo=datos.num_paginas or 4,
+            vinetas_por_pagina=datos.vinetas_por_pagina or 4,
         )
 
         # Guardar el capítulo en la base de datos si se solicita
@@ -515,127 +540,78 @@ async def estado_ia_completo():
 @router.post("/flash-idea")
 async def generar_flash_idea(
     datos: FlashIdeaRequest,
-    usuario_actual: Usuario = Depends(get_current_user)
+    usuario_actual: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """
-    Genera dinámicamente con IA una premisa creativa y única de 2-3 líneas para cómic/manga
-    adaptada al género, tono e idioma solicitados con alta variabilidad (temperatura 0.95).
-    En modo Local-First (por defecto) enruta directamente a OLLAMA_MODEL_FAST (`phi4-mini:latest`)
-    para respuestas instantáneas (<2s).
+    Genera dinámicamente con IA una Idea Rápida variada (temperature=0.80, repeat_penalty=1.10)
+    con banco combinatorio de semillas de variación, vínculo inteligente al título del proyecto
+    y exclusión de las últimas ideas mostradas.
+    Soporta dos modos reales:
+    - 'premisa': propone premisas 100% acordes al título, estilo_visual, género y tono.
+    - 'capitulo': lee la Biblia Narrativa Unificada del proyecto y propone un conflicto/giro
+      concreto que continúa la trama para `capitulo_num` con los personajes reales.
     """
-    import random
-    from services.ai_router import (
-        get_ai_provider_mode,
-        get_ollama_model_fast,
-        get_ollama_model_secondary,
-        get_openai_client,
-        limpiar_etiquetas_razonamiento,
-        ollama_chat_async,
-    )
-    t0 = time.time()
+    contexto_narrativo = ""
+    estilo_visual = datos.estilo_visual
+    genero_eff = datos.genre or "shonen"
+    tono_eff = datos.tone or "épico"
+    titulo_proyecto_eff = (datos.titulo_proyecto or "").strip() or None
 
-    lang_map = {
-        "es": "Spanish (Español)",
-        "de": "German (Deutsch)",
-        "en": "English",
-        "fr": "French (Français)",
-        "it": "Italian (Italiano)",
-        "ja": "Japanese (日本語)",
-        "zh": "Chinese (中文)"
-    }
-    lang_code = (datos.language or "es").split("-")[0].lower()
-    idioma_nombre = lang_map.get(lang_code, datos.language or "Spanish")
-
-    system_prompt = (
-        "You are an acclaimed manga and comic book creator known for brilliant, high-concept, original premises. "
-        "Create a completely fresh, exciting, and unique 2-3 sentence story premise for a new manga or graphic novel. "
-        "The premise must feature a compelling protagonist, an unexpected conflict or catalyst, and high emotional or dramatic stakes. "
-        f"CRITICAL: Write the entire response strictly in {idioma_nombre}. Do NOT include explanations, quotes, or markdown headers. Just the 2-3 sentence premise."
-    )
-    user_prompt = f"Genre: {datos.genre or 'shonen'}. Tone: {datos.tone or 'epic'}. Give me a fresh, surprising, original premise."
-
-    idea_texto = ""
-    provider = "ollama-local"
-    modelo_utilizado = get_ollama_model_fast()
-
-    if get_ai_provider_mode() == "local":
-        try:
-            content, telemetry = await ollama_chat_async(
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ],
-                models=[get_ollama_model_fast(), get_ollama_model_secondary()],
-                temperature=0.95,
-                timeout=30.0,
-                max_tokens=180,
+    if datos.id_proyecto:
+        proyecto_ctx = db.query(Proyecto).filter(
+            Proyecto.id == datos.id_proyecto,
+            Proyecto.id_usuario == usuario_actual.id
+        ).first()
+        if proyecto_ctx:
+            contexto_narrativo = construir_contexto_narrativo(
+                db=db,
+                proyecto_id=proyecto_ctx.id,
+                capitulo_actual_num=datos.capitulo_num,
             )
-            c = content.strip().strip('"').strip("'")
-            if len(c) > 15:
-                idea_texto = c
-                provider = telemetry.get("provider", "ollama-local")
-                modelo_utilizado = telemetry.get("model", get_ollama_model_fast())
-        except Exception as err_local:
-            logger.warning(f"⚠️ [ollama-local] Falló flash-idea con {get_ollama_model_fast()}: {err_local}")
-    else:
-        provider = "freellmapi"
-        try:
-            cli = get_openai_client(timeout=10.0)
-            m = os.getenv("DEFAULT_TEXT_MODEL", "gemini-2.5-flash")
-            resp = cli.chat.completions.create(
-                model=m,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt}
-                ],
-                temperature=0.95,
-                max_tokens=220,
-                timeout=10.0
-            )
-            if resp.choices and resp.choices[0].message.content:
-                c = limpiar_etiquetas_razonamiento(resp.choices[0].message.content).strip().strip('"').strip("'")
-                if len(c) > 15:
-                    idea_texto = c
-                    modelo_utilizado = m
-        except Exception as err_m:
-            logger.warning(f"Error generando flash idea en Cloud: {err_m}")
+            estilo_visual = estilo_visual or proyecto_ctx.estilo_visual or proyecto_ctx.estilo_legendario
+            if not titulo_proyecto_eff and getattr(proyecto_ctx, "nombre", None):
+                titulo_proyecto_eff = str(proyecto_ctx.nombre).strip() or None
+            if not datos.genre and proyecto_ctx.genero:
+                genero_eff = proyecto_ctx.genero
+            if not datos.tone and proyecto_ctx.tono:
+                tono_eff = proyecto_ctx.tono
 
-    latency_ms = max(1, int((time.time() - t0) * 1000))
+    # Unificar excluir_ideas e ideas_previas preservando orden y sin duplicados
+    excluir_combinadas: list = []
+    vistas_ex = set()
+    for raw_ex in [*(datos.excluir_ideas or []), *(datos.ideas_previas or [])]:
+        if isinstance(raw_ex, str) and raw_ex.strip():
+            limpia_ex = raw_ex.strip()
+            k_ex = limpia_ex.lower()
+            if k_ex not in vistas_ex:
+                vistas_ex.add(k_ex)
+                excluir_combinadas.append(limpia_ex)
 
-    if not idea_texto:
-        fallbacks = {
-            "de": [
-                "In einer Metropole, in der Erinnerungen gehandelt werden, stößt ein unscheinbarer Uhrmacher auf das letzte unmanipulierte Relikt der Menschheit.",
-                "Ein junger Alchemist erweckt eine uralte verbotene Reliquie, die seelische Glut in mächtige Schutzschilde verwandelt.",
-                "Eine abgebrühte Detektivin verbündet sich mit ihrem ärgsten spektralen Feind, um den rätselhaften Sturz der Stadtgottheit aufzuklären."
-            ],
-            "en": [
-                "In a neon-drenched metropolis where memories are bought and sold, a humble watchmaker discovers the last uncorrupted recollection of mankind.",
-                "A disgraced swordsman awakens an ancient forbidden flame that feeds on truth to shatter celestial illusions.",
-                "A seasoned detective must partner with a spectral rival to solve the impossible assassination of the city's guardian deity."
-            ],
-            "es": [
-                "En una metrópolis donde los recuerdos se compran y venden, un humilde relojero descubre el último recuerdo no manipulado de la humanidad.",
-                "Un joven aprendiz de alquimista despierta una reliquia prohibida que absorbe las emociones de sus portadores para alimentar una llama eterna.",
-                "Una detective veterana debe aliarse con su peor enemigo espectral para resolver el asesinato de la deidad protectora de la ciudad.",
-                "Bajo las raíces de un árbol milenario, un grupo de guerreros exiliados desentierra el engranaje que mantiene detenido el tiempo del imperio."
-            ]
-        }
-        pool = fallbacks.get(lang_code, fallbacks["es"])
-        idea_texto = random.choice(pool)
-        provider = "local_fallback"
-        modelo_utilizado = "rule-based-pool"
+    modo_idea = (datos.modo or ("capitulo" if datos.capitulo_num else "premisa")).strip().lower()
+    res = await text_engine.generar_idea_rapida(
+        genre=genero_eff,
+        tone=tono_eff,
+        language=datos.language or "es",
+        modo_idea=modo_idea,
+        estilo_visual=estilo_visual,
+        capitulo_num=datos.capitulo_num,
+        contexto_narrativo=contexto_narrativo,
+        excluir_ideas=excluir_combinadas,
+        titulo_proyecto=titulo_proyecto_eff,
+        ideas_previas=excluir_combinadas,
+        orientacion_usuario=datos.orientacion_usuario,
+    )
 
     return {
         "exito": True,
-        "idea": idea_texto,
-        "genero": datos.genre,
-        "tono": datos.tone,
+        "idea": res["idea"],
+        "genero": genero_eff,
+        "tono": tono_eff,
         "idioma": datos.language,
-        "ai_telemetry": {
-            "provider": provider,
-            "model": modelo_utilizado,
-            "latency_ms": latency_ms
-        }
+        "modo": res["modo"],
+        "estilo_visual": estilo_visual,
+        "semilla_variacion": res["semilla_variacion"],
+        "ai_telemetry": res["ai_telemetry"],
     }
 

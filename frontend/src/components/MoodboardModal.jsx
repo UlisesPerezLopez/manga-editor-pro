@@ -3,6 +3,7 @@
 // Conecta con GET /projects/styles/{style_id} y ofrece visor de fichas técnicas y lightbox interactivo.
 
 import React, { useState, useEffect, useCallback } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   X,
   Palette,
@@ -24,8 +25,9 @@ import useAiStore from '../store/aiStore'
 import Spinner from './UI/Spinner'
 
 export default function MoodboardModal({ isOpen, onClose, styleId }) {
+  const { t } = useTranslation()
   const { aiMode, providerMode } = useAiStore()
-  const motorImagenEtiqueta = (providerMode === 'local' || aiMode === 'local') ? 'ComfyUI Local' : 'Motor de Imagen Activo'
+  const motorImagenEtiqueta = (providerMode === 'local' || aiMode === 'local') ? 'ComfyUI Local' : t('moodboard.activeImageEngine')
   const [cargando, setCargando] = useState(false)
   const [error, setError] = useState(null)
   const [datosEstilo, setDatosEstilo] = useState(null)
@@ -48,7 +50,7 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
       } catch (err) {
         console.error('Error al cargar moodboard del estilo:', err)
         if (isMounted) {
-          setError('No se pudieron cargar las referencias visuales de este estilo.')
+          setError(t('moodboard.loadError'))
         }
       } finally {
         if (isMounted) {
@@ -93,6 +95,13 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
 
   const detalles = datosEstilo?.detalles || {}
   const referencias = datosEstilo?.referencias || []
+  const cleanStyleId = styleId ? String(styleId).replace(/^aleatorio_/, '').replace(/^legendario_/, '') : ''
+  const localizedStyleName = cleanStyleId
+    ? t(`legendaryStyles.${cleanStyleId}.name`, { defaultValue: detalles.nombre_oficial || t('moodboard.defaultTitle') })
+    : (detalles.nombre_oficial || t('moodboard.defaultTitle'))
+  const localizedStyleSubtitle = cleanStyleId
+    ? t(`legendaryStyles.${cleanStyleId}.subtitle`, { defaultValue: detalles.referencia_cultural || '' })
+    : (detalles.referencia_cultural || '')
 
   return (
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-xs overflow-y-auto animate-in fade-in duration-200">
@@ -109,17 +118,17 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-titulo text-lg sm:text-xl font-black text-[var(--mep-text)]">
-                  {detalles.nombre_oficial || 'Moodboard de Referencias Canónicas'}
+                  {localizedStyleName}
                 </h3>
                 <span className="hidden sm:inline-block text-[11px] px-2.5 py-0.5 rounded-full border border-[var(--mep-border)] bg-[var(--mep-surface)] text-[var(--mep-accent)] font-bold uppercase tracking-wider font-titulo">
-                  Biblia Canónica
+                  {t('moodboard.canonicalBibleBadge')}
                 </span>
               </div>
               <p className="text-xs text-[var(--mep-text-muted)] font-medium">
-                {detalles.referencia_cultural ? (
-                  <span>Referencia Cultural: <strong className="text-[var(--mep-text)]">{detalles.referencia_cultural}</strong></span>
+                {localizedStyleSubtitle ? (
+                  <span>{t('moodboard.culturalRefLabel')}: <strong className="text-[var(--mep-text)]">{localizedStyleSubtitle}</strong></span>
                 ) : (
-                  'Explora las claves gráficas maestras y la galería de referencia oficial.'
+                  t('moodboard.defaultSubtitle')
                 )}
               </p>
             </div>
@@ -128,12 +137,12 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
           <div className="flex items-center gap-2">
             <span className="hidden md:flex items-center gap-1.5 font-mono text-xs font-bold px-3 py-1 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-surface)] text-[var(--mep-text)]">
               <ImageIcon className="w-3.5 h-3.5 text-[var(--mep-accent)]" />
-              {referencias.length} Muestras
+              {t('moodboard.samplesCount', { count: referencias.length })}
             </span>
             <button
               onClick={onClose}
               className="w-9 h-9 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-surface)] hover:bg-red-500 hover:text-white hover:border-red-500 text-[var(--mep-text)] flex items-center justify-center transition-all cursor-pointer"
-              title="Cerrar ventana"
+              title={t('moodboard.closeWindowTooltip')}
             >
               <X className="w-5 h-5" />
             </button>
@@ -144,7 +153,7 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
         <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-6">
           {cargando ? (
             <div className="py-16 text-center">
-              <Spinner texto="Cargando fichas técnicas y láminas canónicas..." size="md" />
+              <Spinner texto={t('moodboard.loadingSheets')} size="md" />
             </div>
           ) : error ? (
             <div className="p-4 rounded-xl border border-red-500/60 bg-red-500/10 text-red-600 dark:text-red-300 text-sm font-semibold flex items-center gap-3">
@@ -158,10 +167,10 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
                 <div className="flex items-center justify-between">
                   <h4 className="font-titulo text-sm font-black text-[var(--mep-text)] uppercase tracking-wider flex items-center gap-2">
                     <Compass className="w-4 h-4 text-[var(--mep-accent)]" />
-                    <span>Fichas Técnicas de Ejecución Gráfica</span>
+                    <span>{t('moodboard.technicalSheetsTitle')}</span>
                   </h4>
                   <span className="text-xs text-[var(--mep-text-muted)]">
-                    Reglas canónicas inyectadas en {motorImagenEtiqueta}
+                    {t('moodboard.canonicalRulesEngine', { engine: motorImagenEtiqueta })}
                   </span>
                 </div>
 
@@ -170,10 +179,10 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
                   <div className="p-3.5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] shadow-xs space-y-1">
                     <div className="flex items-center gap-2 text-[var(--mep-accent)] font-titulo font-bold text-xs uppercase tracking-wider">
                       <Feather className="w-4 h-4" />
-                      <span>1. Linework & Inking (Trazo y Línea)</span>
+                      <span>{t('moodboard.sheetLineworkTitle')}</span>
                     </div>
                     <p className="text-xs text-[var(--mep-text-muted)] font-medium leading-relaxed">
-                      {detalles.linework || 'Trazo calibrado característico de la escuela artística.'}
+                      {detalles.linework || t('moodboard.sheetLineworkFallback')}
                     </p>
                   </div>
 
@@ -181,10 +190,10 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
                   <div className="p-3.5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] shadow-xs space-y-1">
                     <div className="flex items-center gap-2 text-[var(--mep-accent)] font-titulo font-bold text-xs uppercase tracking-wider">
                       <Layers className="w-4 h-4" />
-                      <span>2. Shading & Tramas (Sombras y Textura)</span>
+                      <span>{t('moodboard.sheetShadingTitle')}</span>
                     </div>
                     <p className="text-xs text-[var(--mep-text-muted)] font-medium leading-relaxed">
-                      {detalles.shading_technique || 'Tramado screentone contrastado con negro pleno.'}
+                      {detalles.shading_technique || t('moodboard.sheetShadingFallback')}
                     </p>
                   </div>
 
@@ -192,10 +201,10 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
                   <div className="p-3.5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] shadow-xs space-y-1">
                     <div className="flex items-center gap-2 text-[var(--mep-accent)] font-titulo font-bold text-xs uppercase tracking-wider">
                       <Palette className="w-4 h-4" />
-                      <span>3. Color Palette (Paleta Cromática)</span>
+                      <span>{t('moodboard.sheetPaletteTitle')}</span>
                     </div>
                     <p className="text-xs text-[var(--mep-text-muted)] font-medium leading-relaxed">
-                      {detalles.color_palette || 'Gama cromática equilibrada de saturación y contraste.'}
+                      {detalles.color_palette || t('moodboard.sheetPaletteFallback')}
                     </p>
                   </div>
 
@@ -203,10 +212,10 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
                   <div className="p-3.5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] shadow-xs space-y-1">
                     <div className="flex items-center gap-2 text-[var(--mep-accent)] font-titulo font-bold text-xs uppercase tracking-wider">
                       <Sparkles className="w-4 h-4" />
-                      <span>4. Anatomy & Acting (Anatomía y Expresión)</span>
+                      <span>{t('moodboard.sheetAnatomyTitle')}</span>
                     </div>
                     <p className="text-xs text-[var(--mep-text-muted)] font-medium leading-relaxed">
-                      {detalles.anatomy_acting || 'Deformación expresiva y lenguaje corporal definidos.'}
+                      {detalles.anatomy_acting || t('moodboard.sheetAnatomyFallback')}
                     </p>
                   </div>
                 </div>
@@ -216,7 +225,7 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
                   <div className="p-3.5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] shadow-xs space-y-1">
                     <div className="flex items-center gap-2 text-[var(--mep-accent)] font-titulo font-bold text-xs uppercase tracking-wider">
                       <BookOpen className="w-4 h-4" />
-                      <span>5. Atmosphere & Backgrounds (Entornos y Fondos)</span>
+                      <span>{t('moodboard.sheetAtmosphereTitle')}</span>
                     </div>
                     <p className="text-xs text-[var(--mep-text-muted)] font-medium leading-relaxed">
                       {detalles.atmosphere_backgrounds}
@@ -229,7 +238,7 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
                   <div className="p-3 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] font-mono text-[11px] leading-relaxed shadow-xs">
                     <div className="text-[var(--mep-text-muted)] font-sans font-bold text-[10px] uppercase tracking-wider mb-1 flex items-center gap-1">
                       <FileCode className="w-3.5 h-3.5 text-[var(--mep-accent)]" />
-                      <span>Tokens Canónicos Compilados ({motorImagenEtiqueta}):</span>
+                      <span>{t('moodboard.compiledTokensLabel', { engine: motorImagenEtiqueta })}</span>
                     </div>
                     {detalles.prompt_tokens}
                   </div>
@@ -241,16 +250,16 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
                 <div className="flex items-center justify-between">
                   <h4 className="font-titulo text-sm font-black text-[var(--mep-text)] uppercase tracking-wider flex items-center gap-2">
                     <ImageIcon className="w-4 h-4 text-[var(--mep-accent)]" />
-                    <span>Láminas de Referencia Visual ({referencias.length})</span>
+                    <span>{t('moodboard.galleryTitle', { count: referencias.length })}</span>
                   </h4>
                   <span className="text-xs text-[var(--mep-text-muted)]">
-                    Haz clic en una lámina para ampliarla con Lightbox
+                    {t('moodboard.galleryLightboxHint')}
                   </span>
                 </div>
 
                 {referencias.length === 0 ? (
                   <div className="p-8 text-center rounded-xl border border-dashed border-[var(--mep-border)] text-[var(--mep-text-muted)] text-xs">
-                    No hay imágenes de muestra registradas para este identificador de estilo.
+                    {t('moodboard.noSamplesMessage')}
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3">
@@ -262,7 +271,7 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
                       >
                         <img
                           src={obtenerUrlImagen(url)}
-                          alt={`Referencia ${idx + 1}`}
+                          alt={t('moodboard.referenceAlt', { num: idx + 1 })}
                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           loading="lazy"
                         />
@@ -270,7 +279,7 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
                         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-1 text-white">
                           <ZoomIn className="w-6 h-6 drop-shadow-md" />
                           <span className="text-[10px] font-titulo font-bold tracking-wider uppercase">
-                            Ampliar
+                            {t('moodboard.zoomLabel')}
                           </span>
                         </div>
                         {/* Badge de número */}
@@ -290,13 +299,13 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
         <div className="p-3 sm:p-4 border-t border-[var(--mep-border)] bg-[var(--mep-bg)] flex items-center justify-between flex-shrink-0">
           <div className="flex items-center gap-2 text-xs text-[var(--mep-text-muted)]">
             <CheckCircle2 className="w-4 h-4 text-[var(--mep-accent)] flex-shrink-0" />
-            <span>Firma visual activa y garantizada para las viñetas del cómic.</span>
+            <span>{t('moodboard.footerActiveNote')}</span>
           </div>
           <button
             onClick={onClose}
             className="py-2 px-5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-surface)] hover:border-[var(--mep-accent)] font-titulo font-bold text-xs text-[var(--mep-text)] transition-all cursor-pointer"
           >
-            Cerrar Moodboard
+            {t('moodboard.closeBtn')}
           </button>
         </div>
       </div>
@@ -314,7 +323,7 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
           >
             <div className="flex items-center gap-3">
               <span className="font-titulo font-bold text-sm sm:text-base">
-                {detalles.nombre_oficial || 'Referencia Canónica'}
+                {localizedStyleName}
               </span>
               <span className="font-mono text-xs px-2.5 py-0.5 rounded-full bg-white/20">
                 {imagenActivaIndex + 1} / {referencias.length}
@@ -323,7 +332,7 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
             <button
               onClick={() => setImagenActivaIndex(null)}
               className="w-10 h-10 rounded-full bg-white/10 hover:bg-red-500 flex items-center justify-center text-white transition-colors cursor-pointer"
-              title="Cerrar (Esc)"
+              title={t('moodboard.closeEscTooltip')}
             >
               <X className="w-6 h-6" />
             </button>
@@ -342,7 +351,7 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
                   )
                 }
                 className="absolute left-2 sm:left-4 z-10 w-11 h-11 rounded-full bg-black/60 hover:bg-black/90 border border-white/30 text-white flex items-center justify-center shadow-lg transition-transform hover:scale-110 cursor-pointer"
-                title="Anterior (Flecha izquierda)"
+                title={t('moodboard.prevTooltip')}
               >
                 <ChevronLeft className="w-6 h-6" />
               </button>
@@ -350,7 +359,7 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
 
             <img
               src={obtenerUrlImagen(referencias[imagenActivaIndex])}
-              alt={`Referencia ${imagenActivaIndex + 1}`}
+              alt={t('moodboard.referenceAlt', { num: imagenActivaIndex + 1 })}
               className="max-h-[82vh] max-w-full object-contain rounded-xl border-2 border-white/20 shadow-2xl"
             />
 
@@ -360,7 +369,7 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
                   setImagenActivaIndex((prev) => (prev + 1) % referencias.length)
                 }
                 className="absolute right-2 sm:right-4 z-10 w-11 h-11 rounded-full bg-black/60 hover:bg-black/90 border border-white/30 text-white flex items-center justify-center shadow-lg transition-transform hover:scale-110 cursor-pointer"
-                title="Siguiente (Flecha derecha)"
+                title={t('moodboard.nextTooltip')}
               >
                 <ChevronRight className="w-6 h-6" />
               </button>
@@ -372,7 +381,7 @@ export default function MoodboardModal({ isOpen, onClose, styleId }) {
             className="text-center text-xs text-white/70 font-medium py-1"
             onClick={(e) => e.stopPropagation()}
           >
-            Navega con las flechas ← y → del teclado | Pulsa Esc para salir
+            {t('moodboard.keyboardNavHint')}
           </div>
         </div>
       )}

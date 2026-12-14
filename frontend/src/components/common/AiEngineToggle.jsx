@@ -80,7 +80,7 @@ export default function AiEngineToggle({ variant = 'default' }) {
           )}
         </span>
         <span className="font-semibold hidden sm:inline text-[11px]">
-          {esLocal ? 'Local AI: Ollama + ComfyUI' : (t('aiEngine.cloudFree') || 'Cloud Free')}
+          {esLocal ? t('aiEngine.localBadgeShort') : t('aiEngine.cloudFree')}
         </span>
 
         {/* Indicador de estado de conexión */}
@@ -156,7 +156,7 @@ export default function AiEngineToggle({ variant = 'default' }) {
                     {t('aiEngine.cloudFree') || 'Cloud Free (Zero-Cost)'}
                   </h4>
                   <span className="text-[10px] text-[var(--mep-accent)] font-bold font-titulo">
-                    {t('aiEngine.recommended') || 'Recomendado · Gemini 2.5'}
+                    {t('aiEngine.recommended')}
                   </span>
                 </div>
               </div>

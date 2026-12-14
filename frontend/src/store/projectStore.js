@@ -8,6 +8,36 @@ import { projectsAPI, generateAPI, vinetasAPI } from '../services/api'
 let _proyectoLoadSeq = 0
 let _catalogoLoadSeq = 0
 
+export function purgarLocalStorageProyecto(idProyecto) {
+  if (idProyecto === undefined || idProyecto === null || idProyecto === '') return
+  const idStr = String(idProyecto).trim()
+  if (!idStr) return
+  try {
+    const clavesDirectas = [
+      `mep_cover_typo_${idStr}`,
+      `mep_portada_rotulacion_${idStr}`,
+      `mep_cover_base_${idStr}`,
+      `mep_portada_base_${idStr}`,
+      `mep_portada_prompt_${idStr}`,
+      `mep_biblia_ts_${idStr}`,
+      `mep_cover_distilled_ts_${idStr}`,
+      `mep_cap_biblia_seen_ts_${idStr}`,
+    ]
+    clavesDirectas.forEach((k) => localStorage.removeItem(k))
+    const patronId = new RegExp(`^mep_.*_${idStr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:_|$)`)
+    const clavesABorrar = []
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const clave = localStorage.key(i)
+      if (clave && patronId.test(clave)) {
+        clavesABorrar.push(clave)
+      }
+    }
+    clavesABorrar.forEach((k) => localStorage.removeItem(k))
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const useProjectStore = create((set, get) => ({
   // Proyecto actualmente abierto
   proyectoActivo: null,
@@ -138,14 +168,22 @@ const useProjectStore = create((set, get) => ({
     }
   },
 
-  generarSinopsis: async (titulo, genero, tono, premisa, numCapitulos) => {
+  generarSinopsis: async (titulo, genero, tono, premisa, numCapitulos, idProyecto = null, estiloVisual = null) => {
     set({ generandoSinopsis: true, errorSinopsis: null, sinopsisGenerada: null })
     try {
-      const respuesta = await generateAPI.generarSinopsis({
+      const payload = {
         titulo, genero, tono, premisa,
-        num_capitulos: numCapitulos
-      })
+        num_capitulos: numCapitulos,
+        ...(idProyecto ? { id_proyecto: idProyecto } : {}),
+        ...(estiloVisual ? { estilo_visual: estiloVisual } : {}),
+      }
+      const respuesta = await generateAPI.generarSinopsis(payload)
       const telemetria = respuesta.data?.ai_telemetry || null
+      if (idProyecto) {
+        try {
+          localStorage.setItem(`mep_biblia_ts_${idProyecto}`, String(Date.now()))
+        } catch {}
+      }
       set(state => ({
         sinopsisGenerada: respuesta.data.datos,
         telemetriaSinopsis: telemetria,
@@ -166,17 +204,32 @@ const useProjectStore = create((set, get) => ({
     }
   },
 
-  generarCapitulo: async (idProyecto, numeroCapitulo, premisa, genero, tono) => {
+  generarCapitulo: async (
+    idProyecto,
+    numeroCapitulo,
+    premisa,
+    genero,
+    tono,
+    numPaginas = null,
+    vinetasPorPagina = null
+  ) => {
     set({ generandoGuion: true, errorGuion: null, guionGenerado: null })
     try {
-      const respuesta = await generateAPI.generarCapitulo({
+      const payloadCap = {
         id_proyecto: idProyecto,
         numero_capitulo: numeroCapitulo,
         premisa,
         genero,
         tono,
         guardar_en_bd: true
-      })
+      }
+      if (numPaginas && Number(numPaginas) > 0) {
+        payloadCap.num_paginas = Number(numPaginas)
+      }
+      if (vinetasPorPagina && Number(vinetasPorPagina) > 0) {
+        payloadCap.vinetas_por_pagina = Math.max(1, Math.min(8, Number(vinetasPorPagina)))
+      }
+      const respuesta = await generateAPI.generarCapitulo(payloadCap)
       const datosGuion = respuesta.data.datos
       const telemetria = respuesta.data?.ai_telemetry || null
       const guionEtiquetado =
@@ -243,6 +296,11 @@ const useProjectStore = create((set, get) => ({
       const res = await projectsAPI.actualizar(idProyecto, datos)
       if (res?.data) {
         const invalidaPortada = Boolean(datos && ('sinopsis' in datos || 'premisa' in datos || 'guion_json' in datos))
+        if (invalidaPortada && idProyecto) {
+          try {
+            localStorage.setItem(`mep_biblia_ts_${idProyecto}`, String(Date.now()))
+          } catch {}
+        }
         set(state => ({
           proyectoActivo: state.proyectoActivo?.id === idProyecto
             ? { ...state.proyectoActivo, ...res.data }
@@ -536,6 +594,89 @@ const useProjectStore = create((set, get) => ({
 
   limpiarGuion: () => set({ guionGenerado: null, errorGuion: null }),
   limpiarSinopsis: () => set({ sinopsisGenerada: null, errorSinopsis: null }),
+  renombrarProyecto: async (idProyecto, nuevoNombre) => {
+    const idNum = Number(idProyecto)
+    const nombreLimpio = String(nuevoNombre ?? '').trim()
+    if (!idProyecto || !nombreLimpio) {
+      return { exito: false, error: 'El nombre del proyecto no puede estar vacío.' }
+    }
+    if (nombreLimpio.length > 120) {
+      return { exito: false, error: 'El nombre del proyecto no puede superar los 120 caracteres.' }
+    }
+    try {
+      const respuesta = await projectsAPI.actualizar(idProyecto, { nombre: nombreLimpio })
+      const proyectoActualizado = respuesta.data
+      const nombreFinal = String(proyectoActualizado?.nombre || nombreLimpio).trim()
+
+      // Actualizar proyectoActivo inmediatamente si corresponde al proyecto renombrado
+      set((state) => {
+        const esActivo =
+          Number(state.proyectoActivo?.id) === idNum || Number(state.proyectoIdCargado) === idNum
+        if (!esActivo || !state.proyectoActivo) return {}
+        return {
+          proyectoActivo: {
+            ...state.proyectoActivo,
+            ...proyectoActualizado,
+            nombre: nombreFinal,
+          },
+        }
+      })
+
+      // Actualizar _projectName en borradores de portada de localStorage para que renombrar
+      // NUNCA invalide ni borre la portada o rotulación en curso del proyecto
+      const idStr = String(idProyecto).trim()
+      if (idStr) {
+        const clavesPortada = [
+          `mep_cover_typo_${idStr}`,
+          `mep_portada_prompt_${idStr}`,
+        ]
+        clavesPortada.forEach((clave) => {
+          try {
+            const raw = localStorage.getItem(clave)
+            if (!raw) return
+            const parsed = JSON.parse(raw)
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              parsed._projectName = nombreFinal
+              localStorage.setItem(clave, JSON.stringify(parsed))
+            }
+          } catch {
+            // Si la clave contiene texto plano (no JSON), dejarla intacta
+          }
+        })
+      }
+
+      return { exito: true, proyecto: { ...proyectoActualizado, nombre: nombreFinal } }
+    } catch (error) {
+      const msg = error.response?.data?.detail || error.message || 'Error al renombrar el proyecto'
+      return { exito: false, error: msg }
+    }
+  },
+  eliminarProyecto: async (idProyecto) => {
+    if (!idProyecto) return { exito: false }
+    await projectsAPI.eliminar(idProyecto)
+    purgarLocalStorageProyecto(idProyecto)
+    const idNum = Number(idProyecto)
+    set((state) => {
+      const esActivo =
+        Number(state.proyectoActivo?.id) === idNum || Number(state.proyectoIdCargado) === idNum
+      if (!esActivo) return {}
+      return {
+        proyectoActivo: null,
+        proyectoIdCargado: null,
+        capitulos: [],
+        capitulosGuiones: {},
+        guionGenerado: null,
+        sinopsisGenerada: null,
+        vinetasEstudio: {},
+        vinetasCatalogo: [],
+        vinetasCatalogoProyectoId: null,
+        errorProyecto: null,
+        errorGuion: null,
+        errorSinopsis: null,
+      }
+    })
+    return { exito: true }
+  },
   limpiarTodo: () => set({
     proyectoActivo: null,
     proyectoIdCargado: null,

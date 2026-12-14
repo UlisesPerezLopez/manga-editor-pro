@@ -15,6 +15,7 @@ import {
   List
 } from 'lucide-react'
 import useAuthStore from '../store/authStore'
+import useProjectStore from '../store/projectStore'
 import { projectsAPI, statsAPI } from '../services/api'
 import LanguageSelector from '../components/common/LanguageSelector'
 import ThemeToggle from '../components/common/ThemeToggle'
@@ -92,7 +93,7 @@ export default function Dashboard() {
     if (!confirmar) return
 
     try {
-      await projectsAPI.eliminar(proyecto.id)
+      await useProjectStore.getState().eliminarProyecto(proyecto.id)
       setProyectos(prev => prev.filter(p => p.id !== proyecto.id))
       setStatsMap(prev => {
         const nuevo = { ...prev }
@@ -112,6 +113,16 @@ export default function Dashboard() {
   const handlePortadaActualizada = (proyectoId, nuevaPortada) => {
     setProyectos(prev => prev.map(p => p.id === proyectoId ? { ...p, portada_url: nuevaPortada } : p))
     setStatsMap(prev => prev[proyectoId] ? { ...prev, [proyectoId]: { ...prev[proyectoId], portada_url: nuevaPortada } } : prev)
+  }
+
+  const handleRenombrarProyecto = async (proyectoId, nuevoNombre) => {
+    const res = await useProjectStore.getState().renombrarProyecto(proyectoId, nuevoNombre)
+    if (res?.exito) {
+      const nombreFinal = res.proyecto?.nombre || String(nuevoNombre).trim()
+      setProyectos(prev => prev.map(p => p.id === proyectoId ? { ...p, nombre: nombreFinal } : p))
+      setProyectoLector(prev => prev && prev.id === proyectoId ? { ...prev, nombre: nombreFinal } : prev)
+    }
+    return res
   }
 
   const ultimoProyecto = proyectos.length > 0
@@ -348,6 +359,7 @@ export default function Dashboard() {
                 onEliminar={handleEliminarProyecto}
                 onLeer={handleAbrirLector}
                 onPortadaActualizada={handlePortadaActualizada}
+                onRenombrar={handleRenombrarProyecto}
               />
             ))}
           </div>

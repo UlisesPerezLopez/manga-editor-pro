@@ -206,7 +206,7 @@ export default function StyleSelectorGrid({
                       color: 'var(--mep-accent-text)',
                     }}
                   >
-                    🔒 {etiquetaSeleccionado || 'Sorteado y Bloqueado'}
+                    🔒 {etiquetaSeleccionado || t('styleSelector.rolledLocked')}
                   </span>
                 ) : (
                   <span

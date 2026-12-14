@@ -29,21 +29,28 @@ def test_limpiar_etiquetas_razonamiento():
 
 @patch("services.ai_router.ollama_chat_sync")
 def test_api_ai_test_chat_endpoint_local(mock_ollama, client):
-    """Prueba que /api/ai/test-chat opere en modo ollama-local por defecto sin llamadas a la nube."""
+    """Prueba que /api/ai/test-chat opere en modo ollama-local con timeout estricto (<= 3s) sin bloquearse."""
+    import time
+
     mock_ollama.return_value = (
         "¡Hola Mangaka! Ollama Local conectado con éxito a MEP.",
         {"provider": "ollama-local", "model": "qwen3:14b", "latency_ms": 120},
     )
 
-    with patch.dict(os.environ, {"AI_PROVIDER_MODE": "local"}):
+    t0 = time.monotonic()
+    with patch.dict(os.environ, {"AI_PROVIDER_MODE": "local", "AI_TEST_CHAT_TIMEOUT": "3.0"}):
         response = client.post("/api/ai/test-chat", json={
             "prompt": "Responde con una sola palabra: 'Conectado'"
         })
+    elapsed = time.monotonic() - t0
+    assert elapsed < 3.0, f"/api/ai/test-chat tardó demasiado ({elapsed:.2f}s)"
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "ok"
     assert data["provider"] == "ollama-local"
     assert data["result"] == "¡Hola Mangaka! Ollama Local conectado con éxito a MEP."
+    mock_ollama.assert_called_once()
+    assert float(mock_ollama.call_args.kwargs.get("timeout", 999.0)) <= 3.0
 
 
 @patch("services.image_generator.generar_imagen_comfyui_local")

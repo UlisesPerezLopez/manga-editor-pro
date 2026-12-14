@@ -4,6 +4,7 @@
 // calibrando la Biblia de Estilo, referencias artísticas y dirección visual de la obra.
 
 import { useState, useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 import {
   Sparkles,
   Lock,
@@ -33,6 +34,7 @@ import Spinner from './UI/Spinner'
 import MoodboardModal from './MoodboardModal'
 
 export default function FirmaVisual({ proyecto, onActualizar }) {
+  const { t } = useTranslation()
   const { cargarProyecto } = useProjectStore()
   const projectId = proyecto?.id
 
@@ -75,13 +77,17 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
     ? { ...presetCatalogo, ...(presetInfo || {}) }
     : presetInfo
 
-  const estiloActivoNombre =
+  const estiloActivoNombreFallback =
     presetInfo?.nombre ||
     styleBibleDetalle?.nombre_oficial ||
     presetCatalogo?.name ||
     presetActual?.nombre ||
     presetActual?.name ||
-    (estiloActivoId ? estiloActivoId.replace(/_/g, ' ') : 'Humor Bruguera')
+    (estiloActivoId ? estiloActivoId.replace(/_/g, ' ') : t('legendaryStyles.mortadela_y_salchichon.name'))
+
+  const estiloActivoNombre = estiloActivoId && presetCatalogo
+    ? t(`legendaryStyles.${estiloActivoId}.name`, { defaultValue: estiloActivoNombreFallback })
+    : estiloActivoNombreFallback
 
   const escuelaRaw =
     presetInfo?.escuela ||
@@ -89,17 +95,25 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
     presetActual?.escuela ||
     presetActual?.school ||
     'manga'
-  const mapaEscuelas = { manga: 'Manga', europeo: 'Europeo', americano: 'Americano' }
-  const escuelaLegible =
-    mapaEscuelas[String(escuelaRaw).toLowerCase()] ||
-    (String(escuelaRaw).charAt(0).toUpperCase() + String(escuelaRaw).slice(1))
+  const mapaEscuelasKeys = {
+    manga: 'styleSelector.manga',
+    europeo: 'styleSelector.european',
+    americano: 'styleSelector.american',
+  }
+  const escuelaKey = mapaEscuelasKeys[String(escuelaRaw).toLowerCase()]
+  const escuelaLegible = escuelaKey
+    ? t(escuelaKey)
+    : (String(escuelaRaw).charAt(0).toUpperCase() + String(escuelaRaw).slice(1))
 
-  const subtituloEstilo =
+  const subtituloEstiloFallback =
     presetInfo?.subtitulo ||
     presetCatalogo?.subtitle ||
     presetActual?.subtitulo ||
     presetActual?.subtitle ||
     ''
+  const subtituloEstilo = estiloActivoId && presetCatalogo
+    ? t(`legendaryStyles.${estiloActivoId}.subtitle`, { defaultValue: subtituloEstiloFallback })
+    : subtituloEstiloFallback
 
   const iconoEstilo =
     presetCatalogo?.icon ||
@@ -152,7 +166,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
       }
     } catch (err) {
       console.error('Error al cargar firma visual:', err)
-      setError(err.response?.data?.detail || 'No se pudo cargar la firma visual del proyecto')
+      setError(err.response?.data?.detail || t('visualSignature.errors.loadError'))
     } finally {
       setCargando(false)
     }
@@ -165,7 +179,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
   // Subir archivos de referencia (Drag & Drop o input file)
   const handleProcesarArchivos = async (archivos) => {
     if (isLocked) {
-      setError('El estilo está bloqueado. No se pueden añadir más referencias.')
+      setError(t('visualSignature.errors.lockedNoAdd'))
       return
     }
 
@@ -174,12 +188,12 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
     )
 
     if (validos.length === 0) {
-      setError('Solo se admiten formatos de imagen válidos: JPG, PNG o WebP.')
+      setError(t('visualSignature.errors.invalidFormats'))
       return
     }
 
     if (imagenesReferencia.length + validos.length > 10) {
-      setError(`Máximo 10 imágenes permitidas. Actualmente tienes ${imagenesReferencia.length}.`)
+      setError(t('visualSignature.errors.maxImages', { count: imagenesReferencia.length }))
       return
     }
 
@@ -195,12 +209,12 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
       const res = await projectsAPI.subirReferenciasFirma(projectId, formData)
       if (res?.data?.exito) {
         setImagenesReferencia(res.data.imagenes_referencia || [])
-        setMensajeExito(`${validos.length} imagen(es) subida(s) correctamente.`)
+        setMensajeExito(t('visualSignature.messages.uploadedCount', { count: validos.length }))
         setTimeout(() => setMensajeExito(null), 4000)
         if (onActualizar) onActualizar()
       }
     } catch (err) {
-      const msg = err.response?.data?.detail || 'Error al subir las imágenes de referencia.'
+      const msg = err.response?.data?.detail || t('visualSignature.errors.uploadError')
       setError(msg)
     } finally {
       setSubiendoArchivos(false)
@@ -211,7 +225,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
   const handleAnalizarFirma = async () => {
     if (!projectId) return
     if (imagenesReferencia.length === 0) {
-      setError('Sube al menos 1 imagen de referencia para analizar el estilo.')
+      setError(t('visualSignature.errors.needOneImage'))
       return
     }
 
@@ -229,13 +243,13 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
           paleta_cromatica: diag.paleta_cromatica || [],
           style_prompt: diag.style_prompt || ''
         })
-        setMensajeExito('¡Firma visual analizada y extraída con éxito! Revisa los parámetros y fíjala cuando estés listo.')
+        setMensajeExito(t('visualSignature.messages.analyzedSuccess'))
         setTimeout(() => setMensajeExito(null), 6000)
         await cargarProyecto(projectId)
         if (onActualizar) onActualizar()
       }
     } catch (err) {
-      const msg = err.response?.data?.detail || 'Error al analizar la firma visual con IA.'
+      const msg = err.response?.data?.detail || t('visualSignature.errors.analyzeError')
       setError(msg)
     } finally {
       setAnalizando(false)
@@ -246,7 +260,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
   const handleFijarYBloquear = async () => {
     if (!projectId) return
     if (!diagnostico.style_prompt) {
-      setError('Debes tener un prompt de estilo antes de fijar y bloquear la firma visual.')
+      setError(t('visualSignature.errors.needPromptToLock'))
       return
     }
 
@@ -265,13 +279,13 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
 
       const res = await projectsAPI.actualizarFirmaVisual(projectId, payload)
       if (res?.data?.exito) {
-        setMensajeExito('🔒 ¡Firma Visual fijada y bloqueada como definitiva para este proyecto!')
+        setMensajeExito(t('visualSignature.messages.lockedSuccess'))
         await cargarProyecto(projectId)
         await cargarEstadoFirma()
         if (onActualizar) onActualizar()
       }
     } catch (err) {
-      const msg = err.response?.data?.detail || 'Error al fijar y bloquear la firma visual.'
+      const msg = err.response?.data?.detail || t('visualSignature.errors.lockError')
       setError(msg)
     } finally {
       setBloqueando(false)
@@ -282,7 +296,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
   const handleSortearOtroEstilo = async () => {
     if (!projectId) return
     if (isLocked) {
-      setError('El estilo ya está bloqueado y no puede modificarse.')
+      setError(t('visualSignature.errors.lockedNoModify'))
       return
     }
 
@@ -300,13 +314,17 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
           paleta_cromatica: diag.paleta_cromatica || [],
           style_prompt: res.data.style_prompt || ''
         })
-        setMensajeExito(`🎲 Nuevo universo gráfico sorteado: ${res.data.preset_info?.nombre || 'Estilo'}`)
+        const nuevoId = res.data.preset_info?.id || res.data.estilo_visual || ''
+        const nuevoNombre = nuevoId
+          ? t(`legendaryStyles.${String(nuevoId).replace(/^aleatorio_/, '').replace(/^legendario_/, '')}.name`, { defaultValue: res.data.preset_info?.nombre || t('visualSignature.defaultStyleName') })
+          : (res.data.preset_info?.nombre || t('visualSignature.defaultStyleName'))
+        setMensajeExito(t('visualSignature.messages.rerolledSuccess', { name: nuevoNombre }))
         setTimeout(() => setMensajeExito(null), 4000)
         await cargarProyecto(projectId)
         if (onActualizar) onActualizar()
       }
     } catch (err) {
-      const msg = err.response?.data?.detail || 'Error al sortear estilo aleatorio.'
+      const msg = err.response?.data?.detail || t('visualSignature.errors.rerollError')
       setError(msg)
     } finally {
       setSorteando(false)
@@ -316,10 +334,10 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
   // Limpiar todas las referencias
   const handleEliminarReferencias = async () => {
     if (isLocked) {
-      setError('El estilo está bloqueado. No se pueden eliminar las referencias.')
+      setError(t('visualSignature.errors.lockedNoDelete'))
       return
     }
-    if (!window.confirm('¿Seguro que deseas eliminar todas las imágenes de referencia y reiniciar el análisis?')) {
+    if (!window.confirm(t('visualSignature.confirmClearRefs'))) {
       return
     }
 
@@ -332,12 +350,12 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
         paleta_cromatica: [],
         style_prompt: ''
       })
-      setMensajeExito('Referencias eliminadas correctamente.')
+      setMensajeExito(t('visualSignature.messages.refsCleared'))
       setTimeout(() => setMensajeExito(null), 3000)
       await cargarProyecto(projectId)
       if (onActualizar) onActualizar()
     } catch (err) {
-      setError(err.response?.data?.detail || 'Error al eliminar referencias.')
+      setError(err.response?.data?.detail || t('visualSignature.errors.clearRefsError'))
     }
   }
 
@@ -373,10 +391,10 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
             <MangaIcon name="firma_visual" size={20} />
           </div>
           <h3 className="font-titulo text-sm sm:text-base font-black text-[var(--mep-text)] truncate">
-            Firma Visual
+            {t('projectStudio.visualSignature')}
           </h3>
           <span className="text-[10px] px-2 py-0.5 rounded-full border border-[var(--mep-border)] bg-[var(--mep-bg)] font-bold uppercase tracking-wider text-[var(--mep-text-muted)] shrink-0">
-            Modo {modo}
+            {t('characters.page.modeBadge', { mode: modo })}
           </span>
         </div>
 
@@ -389,7 +407,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--mep-accent)] text-[var(--mep-accent-text)] hover:opacity-90 font-titulo font-black text-xs transition-all cursor-pointer disabled:opacity-50"
             >
               <Dices className={`w-3.5 h-3.5 ${sorteando ? 'animate-spin' : ''}`} />
-              <span>{sorteando ? 'Sorteando...' : 'Sortear Otro'}</span>
+              <span>{sorteando ? t('visualSignature.rerollingBtn') : t('visualSignature.rerollBtn')}</span>
             </button>
           )}
 
@@ -397,15 +415,15 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
             type="button"
             onClick={() => setMostrarMoodboard(true)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--mep-accent)] text-[var(--mep-accent-text)] hover:opacity-90 font-titulo font-bold text-xs transition-all cursor-pointer"
-            title="Abrir Moodboard con fichas canónicas y referencias de estilo"
+            title={t('visualSignature.openMoodboardTooltip')}
           >
             <ImageIcon className="w-3.5 h-3.5" />
-            <span>Ver Referencias</span>
+            <span>{t('visualSignature.viewReferencesBtn')}</span>
           </button>
 
           <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] font-titulo font-bold text-xs">
             <ShieldCheck className="w-3.5 h-3.5 text-[var(--mep-accent)]" />
-            <span className="truncate max-w-[200px]">Firma Calibrada: {estiloActivoNombre}</span>
+            <span className="truncate max-w-[200px]">{t('visualSignature.calibratedBadge', { name: estiloActivoNombre })}</span>
           </div>
         </div>
       </div>
@@ -418,7 +436,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
             <span>{error}</span>
           </div>
           <button onClick={() => setError(null)} className="underline font-bold cursor-pointer">
-            Cerrar
+            {t('common.close')}
           </button>
         </div>
       )}
@@ -452,10 +470,10 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                 )}
                 <div className="min-w-0">
                   <h4 className="font-titulo text-sm font-black text-[var(--mep-text)] truncate">
-                    {styleBibleDetalle?.nombre_oficial || estiloActivoNombre}
+                    {estiloActivoNombre}
                   </h4>
                   <p className="text-[11px] text-[var(--mep-text-muted)] truncate">
-                    {styleBibleDetalle?.referencia_cultural || subtituloEstilo || `Escuela ${escuelaLegible}`}
+                    {subtituloEstilo || styleBibleDetalle?.referencia_cultural || t('visualSignature.schoolPrefix', { school: escuelaLegible })}
                   </p>
                 </div>
               </div>
@@ -469,7 +487,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
               <div className="grid grid-cols-2 gap-2 text-[11px]">
                 {styleBibleDetalle.linework && (
                   <div className="p-2 rounded-lg bg-[var(--mep-bg)] border border-[var(--mep-border)]">
-                    <span className="font-bold text-[var(--mep-text)] block mb-0.5">Entintado</span>
+                    <span className="font-bold text-[var(--mep-text)] block mb-0.5">{t('visualSignature.inkingLabel')}</span>
                     <p className="text-[var(--mep-text-muted)] line-clamp-2 leading-snug">
                       {styleBibleDetalle.linework}
                     </p>
@@ -477,7 +495,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                 )}
                 {styleBibleDetalle.shading_technique && (
                   <div className="p-2 rounded-lg bg-[var(--mep-bg)] border border-[var(--mep-border)]">
-                    <span className="font-bold text-[var(--mep-text)] block mb-0.5">Sombreado</span>
+                    <span className="font-bold text-[var(--mep-text)] block mb-0.5">{t('visualSignature.shadingLabel')}</span>
                     <p className="text-[var(--mep-text-muted)] line-clamp-2 leading-snug">
                       {styleBibleDetalle.shading_technique}
                     </p>
@@ -485,7 +503,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                 )}
                 {styleBibleDetalle.color_palette && (
                   <div className="p-2 rounded-lg bg-[var(--mep-bg)] border border-[var(--mep-border)]">
-                    <span className="font-bold text-[var(--mep-text)] block mb-0.5">Paleta</span>
+                    <span className="font-bold text-[var(--mep-text)] block mb-0.5">{t('visualSignature.paletteLabel')}</span>
                     <p className="text-[var(--mep-text-muted)] line-clamp-2 leading-snug">
                       {styleBibleDetalle.color_palette}
                     </p>
@@ -493,7 +511,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                 )}
                 {styleBibleDetalle.atmosphere_backgrounds && (
                   <div className="p-2 rounded-lg bg-[var(--mep-bg)] border border-[var(--mep-border)]">
-                    <span className="font-bold text-[var(--mep-text)] block mb-0.5">Atmósfera</span>
+                    <span className="font-bold text-[var(--mep-text)] block mb-0.5">{t('visualSignature.atmosphereLabel')}</span>
                     <p className="text-[var(--mep-text-muted)] line-clamp-2 leading-snug">
                       {styleBibleDetalle.atmosphere_backgrounds}
                     </p>
@@ -507,7 +525,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
               <div className="p-2.5 rounded-lg bg-[var(--mep-bg)] border border-[var(--mep-border)]">
                 <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[var(--mep-text-muted)] mb-1">
                   <FileCode className="w-3 h-3 text-[var(--mep-accent)]" />
-                  <span>Tokens Inyectados</span>
+                  <span>{t('visualSignature.injectedTokensLabel')}</span>
                 </div>
                 <p
                   className="font-mono text-[10px] text-[var(--mep-text)] line-clamp-2 leading-relaxed"
@@ -526,7 +544,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                 <div className="flex items-center gap-1.5">
                   <Upload className="w-4 h-4 text-[var(--mep-accent)]" />
                   <h4 className="font-titulo text-xs font-black uppercase tracking-wider text-[var(--mep-text)]">
-                    Muestras de Referencia Artística
+                    {t('visualSignature.referenceSamplesTitle')}
                   </h4>
                 </div>
                 <div className="flex items-center gap-2">
@@ -538,10 +556,10 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                       type="button"
                       onClick={handleEliminarReferencias}
                       className="text-[10px] font-bold text-red-500 hover:text-red-400 flex items-center gap-0.5 cursor-pointer"
-                      title="Eliminar todas las muestras"
+                      title={t('visualSignature.clearSamplesTooltip')}
                     >
                       <Trash2 className="w-3 h-3" />
-                      <span>Limpiar</span>
+                      <span>{t('common.clean')}</span>
                     </button>
                   )}
                 </div>
@@ -557,7 +575,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                     >
                       <img
                         src={obtenerUrlImagen(ruta)}
-                        alt={`Referencia ${idx + 1}`}
+                        alt={t('moodboard.referenceAlt', { num: idx + 1 })}
                         className="w-full h-28 object-cover"
                         onError={(e) => {
                           e.target.src = '/assets/subir_portada.png'
@@ -608,7 +626,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                     <Upload className="w-4 h-4 text-[var(--mep-accent)] shrink-0" />
                   )}
                   <span className="text-xs font-titulo font-bold text-[var(--mep-text)]">
-                    {subiendoArchivos ? 'Subiendo muestras...' : 'Subir o arrastrar JPG / PNG / WebP'}
+                    {subiendoArchivos ? t('visualSignature.uploadingSamples') : t('visualSignature.uploadSamplesHint')}
                   </span>
                 </div>
               )}
@@ -624,12 +642,12 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                   {analizando ? (
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Analizando Firma Visual con IA...</span>
+                      <span>{t('visualSignature.analyzingBtn')}</span>
                     </>
                   ) : (
                     <>
                       <Sparkles className="w-4 h-4" />
-                      <span>Analizar y Extraer Firma Visual ({imagenesReferencia.length} muestras)</span>
+                      <span>{t('visualSignature.analyzeBtn', { count: imagenesReferencia.length })}</span>
                     </>
                   )}
                 </button>
@@ -644,16 +662,16 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
             <div className="flex items-center gap-2">
               <Sliders className="w-4 h-4 text-[var(--mep-accent)]" />
               <h4 className="font-titulo text-sm font-black text-[var(--mep-text)]">
-                Diagnóstico Técnico y Calibración
+                {t('visualSignature.technicalDiagnosisTitle')}
               </h4>
             </div>
             {isLocked || modo === 'legendario' ? (
               <span className="text-[11px] font-bold text-[var(--mep-accent)] flex items-center gap-1 font-titulo">
-                <Lock className="w-3.5 h-3.5" /> Firma Bloqueada
+                <Lock className="w-3.5 h-3.5" /> {t('visualSignature.signatureLocked')}
               </span>
             ) : (
               <span className="text-[11px] font-bold text-[var(--mep-text-muted)] flex items-center gap-1 font-titulo">
-                <Unlock className="w-3.5 h-3.5 text-[var(--mep-accent)]" /> Edición Habilitada
+                <Unlock className="w-3.5 h-3.5 text-[var(--mep-accent)]" /> {t('visualSignature.editingEnabled')}
               </span>
             )}
           </div>
@@ -666,7 +684,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                 className="text-[11px] font-bold text-[var(--mep-text-muted)] uppercase tracking-wider font-titulo flex items-center gap-1"
               >
                 <Feather className="w-3.5 h-3.5 text-[var(--mep-accent)]" />
-                <span>Trazo y Plumilla</span>
+                <span>{t('visualSignature.strokeAndPenLabel')}</span>
               </label>
               <input
                 id="input-diagnostico-tipo-trazo"
@@ -675,7 +693,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                 value={diagnostico.tipo_trazo || presetActual?.tecnica_linea || ''}
                 onChange={(e) => setDiagnostico({ ...diagnostico, tipo_trazo: e.target.value })}
                 disabled={isLocked || modo !== 'propio'}
-                placeholder="Ej: Plumilla G-Pen de grosor dinámico y tinta orgánica"
+                placeholder={t('visualSignature.strokePlaceholder')}
                 className="w-full text-xs font-medium px-3 py-2 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)] disabled:opacity-80"
               />
             </div>
@@ -686,7 +704,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                 className="text-[11px] font-bold text-[var(--mep-text-muted)] uppercase tracking-wider font-titulo flex items-center gap-1"
               >
                 <Layers className="w-3.5 h-3.5 text-[var(--mep-accent)]" />
-                <span>Sombras y Tramas</span>
+                <span>{t('visualSignature.shadowsAndTonesLabel')}</span>
               </label>
               <input
                 id="input-diagnostico-tratamiento-sombras"
@@ -695,7 +713,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                 value={diagnostico.tratamiento_sombras || presetActual?.estilo_sombreado || ''}
                 onChange={(e) => setDiagnostico({ ...diagnostico, tratamiento_sombras: e.target.value })}
                 disabled={isLocked || modo !== 'propio'}
-                placeholder="Ej: Aguada gris atmosférica y sombreado cruzado"
+                placeholder={t('visualSignature.shadowsPlaceholder')}
                 className="w-full text-xs font-medium px-3 py-2 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)] disabled:opacity-80"
               />
             </div>
@@ -708,7 +726,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
               className="text-[11px] font-bold text-[var(--mep-text-muted)] uppercase tracking-wider font-titulo flex items-center gap-1"
             >
               <Palette className="w-3.5 h-3.5 text-[var(--mep-accent)]" />
-              <span>Paleta Cromática</span>
+              <span>{t('visualSignature.colorPaletteLabel')}</span>
             </label>
             <div className="flex flex-wrap items-center gap-1.5">
               {paletaMostrar.map((color, cIdx) => (
@@ -728,7 +746,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                       type="button"
                       onClick={() => handleRemoverColor(color)}
                       className="text-[var(--mep-text-muted)] hover:text-red-500 text-xs font-bold cursor-pointer"
-                      title="Eliminar color"
+                      title={t('visualSignature.removeColorTooltip')}
                     >
                       ×
                     </button>
@@ -751,7 +769,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                     onClick={handleAgregarColor}
                     className="px-2 py-1 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] hover:opacity-85 text-[var(--mep-text)] font-titulo font-bold text-[11px] flex items-center gap-1 cursor-pointer"
                   >
-                    <Plus className="w-3 h-3" /> Añadir
+                    <Plus className="w-3 h-3" /> {t('visualSignature.addColorBtn')}
                   </button>
                 </div>
               )}
@@ -765,7 +783,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
               className="text-[11px] font-bold text-[var(--mep-text-muted)] uppercase tracking-wider font-titulo flex items-center gap-1"
             >
               <FileCode className="w-3.5 h-3.5 text-[var(--mep-accent)]" />
-              <span>Prompt Maestro de Inyección Visual</span>
+              <span>{t('visualSignature.masterPromptLabel')}</span>
             </label>
             <textarea
               id="textarea-diagnostico-style-prompt"
@@ -774,7 +792,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
               onChange={(e) => setDiagnostico({ ...diagnostico, style_prompt: e.target.value })}
               disabled={isLocked || modo !== 'propio'}
               rows={3}
-              placeholder="System prompt de estilo visual en inglés para el motor de generación..."
+              placeholder={t('visualSignature.masterPromptPlaceholder')}
               className="w-full text-xs font-mono font-medium p-2.5 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)] leading-relaxed disabled:opacity-85 resize-none"
             />
           </div>
@@ -784,7 +802,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
             {!isLocked && modo !== 'legendario' ? (
               <>
                 <span className="text-[11px] text-[var(--mep-text-muted)]">
-                  Bloquea esta configuración para garantizar coherencia artística en toda la obra.
+                  {t('visualSignature.lockHint')}
                 </span>
                 <button
                   type="button"
@@ -795,12 +813,12 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
                   {bloqueando ? (
                     <>
                       <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Bloqueando...</span>
+                      <span>{t('visualSignature.lockingBtn')}</span>
                     </>
                   ) : (
                     <>
                       <Lock className="w-3.5 h-3.5" />
-                      <span>Fijar / Bloquear Firma Visual</span>
+                      <span>{t('visualSignature.lockBtn')}</span>
                     </>
                   )}
                 </button>
@@ -808,7 +826,7 @@ export default function FirmaVisual({ proyecto, onActualizar }) {
             ) : (
               <div className="w-full px-3 py-2 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] text-xs font-medium flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0 text-[var(--mep-accent)]" />
-                <span>Firma visual fijada y activa para todas las páginas, personajes y viñetas del cómic.</span>
+                <span>{t('visualSignature.lockedFooterNote')}</span>
               </div>
             )}
           </div>

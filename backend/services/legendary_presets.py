@@ -190,17 +190,16 @@ LEGENDARY_PRESETS = {
         )
     },
     "mortadela_y_salchichon": {
-        "nombre_ui": "Humor Bruguera Slapstick",
-        "subtitulo": "Disfraces disparatados, dinamita y persecuciones frenéticas",
+        "nombre_ui": "Tebeo Satírico Ibérico",
+        "subtitulo": "Caricatura exagerada, tinta viva y humor costumbrista",
         "escuela": "europeo",
         "icono": "/assets/legendary_styles/mortadela_y_salchichon.png",
         "prompt_guion": (
-            "Comedia de enredo absurdo y slapstick ibérico. Malentendidos continuos entre subordinados "
-            "torpes y directores coléricos. Insultos castizos tradicionales, explicaciones ridículas y huidas finales."
+            "Comedia de enredo absurdo y sátira costumbrista ibérica. Malentendidos continuos entre "
+            "personajes excéntricos, réplicas mordaces, exageración castiza y remates slapstick."
         ),
         "prompt_imagen": (
-            "classic Spanish caricature comic style, thick expressive black ink contours, clean flat primary colors, "
-            "minimalist solid shadows, lively comic panel composition, traditional European comic coloring"
+            "satira_iberica, Spanish satirical caricature comic art, expressive black ink linework, warm gouache watercolor"
         )
     },
     "superperez": {

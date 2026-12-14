@@ -46,12 +46,18 @@ from services.ai_router import (
 )
 from data.style_bibles import (
     get_style_tokens,
+    get_style_negative_tokens,
     get_style_bible,
     get_style_reference_images,
     esta_contaminado_bruguera,
     es_estilo_propio,
     es_estilo_caricatura_o_chibi,
     detectar_genero_personaje,
+    filtrar_adn_por_encuadre,
+    recortar_en_limite_palabra,
+    obtener_prefijo_estilo_sdxl,
+    es_trigger_fantasma_estilo,
+    normalizar_prompt_sdxl,
     ADULT_PROPORTIONS_POSITIVE,
     ADULT_PROPORTIONS_NEGATIVE,
     SOLO_ANTI_CLONE_NEGATIVE,
@@ -891,7 +897,18 @@ async def actualizar_proyecto(
         )
 
     if datos.nombre is not None:
-        proyecto.nombre = datos.nombre.strip()
+        nombre_limpio = datos.nombre.strip()
+        if not nombre_limpio:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="El nombre del proyecto no puede estar vacío.",
+            )
+        if len(nombre_limpio) > 120:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="El nombre del proyecto no puede superar los 120 caracteres.",
+            )
+        proyecto.nombre = nombre_limpio
     if datos.sinopsis is not None:
         proyecto.sinopsis = datos.sinopsis
     if datos.premisa is not None:
@@ -913,8 +930,38 @@ async def actualizar_proyecto(
         proyecto.style_prompt = tokens
         proyecto.system_prompt_maestro = tokens
 
+    guion_editado = None
     if getattr(datos, "guion_json", None) is not None:
-        proyecto.guion_json = datos.guion_json
+        guion_editado = dict(datos.guion_json) if isinstance(datos.guion_json, dict) else datos.guion_json
+        proyecto.guion_json = guion_editado
+
+    sin_contra_in = getattr(datos, "sinopsis_contraportada", None)
+    misterio_in = getattr(datos, "misterio_y_mundo", None)
+    if sin_contra_in is not None or misterio_in is not None:
+        base_guion = {}
+        raw_actual = proyecto.guion_json
+        if isinstance(raw_actual, dict):
+            base_guion = dict(raw_actual)
+        elif isinstance(raw_actual, str) and raw_actual.strip().startswith("{"):
+            try:
+                parsed_g = json.loads(raw_actual)
+                if isinstance(parsed_g, dict):
+                    base_guion = dict(parsed_g)
+            except Exception:
+                base_guion = {}
+        if sin_contra_in is not None:
+            sin_limpia = sin_contra_in.strip()
+            base_guion["sinopsis_contraportada"] = sin_limpia
+            if datos.sinopsis is None:
+                proyecto.sinopsis = sin_limpia
+        if misterio_in is not None:
+            base_guion["misterio_y_mundo"] = misterio_in.strip()
+        proyecto.guion_json = dict(base_guion)
+    elif isinstance(guion_editado, dict) and datos.sinopsis is None:
+        sc_g = (guion_editado.get("sinopsis_contraportada") or "").strip()
+        if sc_g:
+            proyecto.sinopsis = sc_g
+
     if getattr(datos, "resumen", None) is not None and datos.sinopsis is None:
         proyecto.sinopsis = datos.resumen
 
@@ -1488,7 +1535,7 @@ async def destilar_prompt_portada_proyecto(
             "ropa_tipica": getattr(p, "ropa_tipica", None) or getattr(p, "vestimenta", None)
         })
 
-    # Estilo visual activo
+    # Estilo visual activo (usando prefijo SDXL real sin triggers fantasma)
     asegurar_estilo_proyecto(proyecto, db)
     es_propio = (getattr(proyecto, "modo_creacion", "") == "propio")
     estilo_id = (
@@ -1496,11 +1543,12 @@ async def destilar_prompt_portada_proyecto(
         or (None if es_propio else getattr(proyecto, "estilo_legendario", None))
         or ("propio" if es_propio else "mortadela_y_salchichon")
     )
-    style_tokens = get_style_tokens(estilo_id)
-    extra_sp = getattr(proyecto, "style_prompt", None) or getattr(proyecto, "system_prompt_maestro", None)
-    if extra_sp and not (es_propio and esta_contaminado_bruguera(extra_sp)):
-        if extra_sp.strip().lower() not in style_tokens.lower():
-            style_tokens = f"{style_tokens}, {extra_sp}" if style_tokens else extra_sp
+    style_tokens = obtener_prefijo_estilo_sdxl(estilo_id) or get_style_tokens(estilo_id)
+    if es_propio:
+        extra_sp = getattr(proyecto, "style_prompt", None) or getattr(proyecto, "system_prompt_maestro", None)
+        if extra_sp and not esta_contaminado_bruguera(extra_sp):
+            if extra_sp.strip().lower() not in style_tokens.lower():
+                style_tokens = f"{style_tokens}, {extra_sp}" if style_tokens else extra_sp
 
     from services.ai_orchestrator import construir_prompt_visual_ingles
     prompt_destilado, telemetria_distil = construir_prompt_visual_ingles(
@@ -1509,6 +1557,7 @@ async def destilar_prompt_portada_proyecto(
         tipo="cover",
         personajes=personajes_lista,
         genero=getattr(proyecto, "genero", "") or "",
+        estilo_id=estilo_id,
     )
 
     return {
@@ -1557,54 +1606,99 @@ async def generar_portada_proyecto(
     import time
     t_cover_start = time.time()
 
-    # Destilación pura en inglés sin títulos ni textos (evitar doble destilado si el usuario ya trae prompt destilado)
-    from services.ai_orchestrator import construir_prompt_visual_ingles, MANDATORY_SUFFIX
+    # Destilación pura en inglés con prefijo real de estilo al PRINCIPIO absoluto
+    from services.ai_orchestrator import construir_prompt_visual_ingles, MANDATORY_SUFFIX, COVER_NEGATIVE_GUARDRAILS
     from services.ai_router import generar_imagen_panel
 
-    prompt_entrada = datos.prompt.strip()
-    if "purely visual illustration" in prompt_entrada.lower() and not ai_router.contiene_espanol(prompt_entrada):
-        prompt_destilado = prompt_entrada
-    else:
-        estilo_tokens = proyecto.style_prompt or proyecto.system_prompt_maestro or ""
-        prompt_destilado, _ = construir_prompt_visual_ingles(
-            sinopsis_es=prompt_entrada,
-            estilo_tokens=estilo_tokens,
-            tipo="cover",
-            genero=getattr(proyecto, "genero", "") or "",
-        )
-
-    # Identificar si el personaje principal tiene avatar guardado en disco
-    char_principal = db.query(models.Personaje).filter(
-        models.Personaje.id_proyecto == proyecto_id
-    ).order_by(models.Personaje.id.asc()).first()
-    char_img_path = None
-    if char_principal and char_principal.avatar_url:
-        cand_path = Path(char_principal.avatar_url.lstrip("/"))
-        if cand_path.exists():
-            char_img_path = str(cand_path)
-        else:
-            cand_backend = Path("backend") / char_principal.avatar_url.lstrip("/")
-            if cand_backend.exists():
-                char_img_path = str(cand_backend)
-
     asegurar_estilo_proyecto(proyecto, db)
+    es_propio_cov = (getattr(proyecto, "modo_creacion", "") == "propio")
     estilo_activo = (getattr(proyecto, "estilo_visual", None) or getattr(proyecto, "estilo_legendario", None) or "").strip()
     for pref in ["aleatorio_", "legendario_"]:
         estilo_activo = estilo_activo.replace(pref, "")
+
+    prefijo_estilo_cov = obtener_prefijo_estilo_sdxl(estilo_activo)
+    if not prefijo_estilo_cov and es_propio_cov:
+        sp_cov = (proyecto.style_prompt or proyecto.system_prompt_maestro or "").strip()
+        if sp_cov and not esta_contaminado_bruguera(sp_cov):
+            prefijo_estilo_cov = sp_cov
+
+    prompt_entrada = datos.prompt.strip()
+    if "purely visual illustration" in prompt_entrada.lower() and not ai_router.contiene_espanol(prompt_entrada):
+        # Normalización idempotente: elimina estilos previos/duplicados y triggers fantasma, encabezando con prefijo_estilo_cov
+        prompt_destilado = normalizar_prompt_sdxl(
+            prefijo_estilo=prefijo_estilo_cov or "",
+            tags_sujeto="",
+            cuerpo=prompt_entrada,
+        )
+    else:
+        estilo_tokens_cov = prefijo_estilo_cov or (proyecto.style_prompt or proyecto.system_prompt_maestro or "")
+        prompt_destilado, _ = construir_prompt_visual_ingles(
+            sinopsis_es=prompt_entrada,
+            estilo_tokens=estilo_tokens_cov,
+            tipo="cover",
+            genero=getattr(proyecto, "genero", "") or "",
+            estilo_id=estilo_activo or None,
+        )
+
+    neg_estilo_cov = get_style_negative_tokens(estilo_activo)
+    bloques_neg_cov = [b for b in (neg_estilo_cov, COVER_NEGATIVE_GUARDRAILS) if b]
+
+    # Escudo de género en portadas: si el elenco focal es masculino y no aparece ningún personaje femenino
+    # en el prompt de portada, bloquear rasgos femeninos (evita feminización en Animagine).
+    import re as _re_cov
+    personajes_cov = (
+        db.query(models.Personaje)
+        .filter(models.Personaje.id_proyecto == proyecto_id)
+        .order_by(models.Personaje.id.asc())
+        .all()
+    )
+    if personajes_cov:
+        prompt_cov_low = (prompt_destilado or "").lower()
+        mencionados_cov = [
+            p for p in personajes_cov
+            if (p.nombre or "").strip()
+            and _re_cov.search(rf"\b{_re_cov.escape(p.nombre.strip())}\b", prompt_destilado or "", flags=_re_cov.IGNORECASE)
+        ]
+        focales_cov = mencionados_cov
+        if not focales_cov:
+            orden_roles_cov = {"protagonista": 0, "coprotagonista": 1, "antagonista": 2, "rival": 3, "mentor": 4, "apoyo": 5}
+            focales_cov = sorted(
+                personajes_cov,
+                key=lambda p: orden_roles_cov.get(str(getattr(p, "rol", "") or "").lower().strip(), 9),
+            )[:1]
+        generos_focales_cov = [detectar_genero_personaje(p) for p in focales_cov]
+        tiene_fem_en_prompt = bool(
+            _re_cov.search(r"\b(?:1girl|2girls|woman|girl|female|female focus|young woman|older woman)\b", prompt_cov_low)
+        )
+        tiene_masc_en_prompt = bool(
+            _re_cov.search(r"\b(?:1boy|2boys|man|boy|male|male focus|young man|old man|older man)\b", prompt_cov_low)
+        )
+        if generos_focales_cov and all(g == "male" for g in generos_focales_cov) and not tiene_fem_en_prompt:
+            bloques_neg_cov.append("1girl, girl, woman, female, feminine face, breasts")
+        elif generos_focales_cov and all(g == "female" for g in generos_focales_cov) and not tiene_masc_en_prompt:
+            bloques_neg_cov.append("1boy, boy, man, male, beard, mustache")
+
+    _vistos_neg_cov = set()
+    _tags_neg_cov = []
+    for _b_cov in bloques_neg_cov:
+        for _t_cov in [t.strip() for t in (_b_cov or "").split(",") if t.strip()]:
+            _low_cov = _t_cov.lower()
+            if _low_cov not in _vistos_neg_cov:
+                _vistos_neg_cov.add(_low_cov)
+                _tags_neg_cov.append(_t_cov)
+    neg_portada_final = ", ".join(_tags_neg_cov)
+
+    # Portada siempre en workflow 'base' (nunca 'character' ni pose_node_img residual)
     res_raw = generar_imagen_panel(
         prompt=prompt_destilado,
-        prompt_negativo=(
-            "static standing portrait, mugshot, passport photo, frontal headshot looking at camera, "
-            "plain studio backdrop, giant floating head, disembodied head, collage, double exposure, "
-            "romantic embrace, close-up portrait, text, letters, typography, watermark"
-        ),
+        prompt_negativo=neg_portada_final,
         size=size_str,
         proyecto_id=proyecto_id,
         subdirectorio="portadas",
         proyecto=proyecto,
         estilo_id=estilo_activo or None,
-        character_image_path=char_img_path,
-        workflow_hint="facedetailer"
+        character_image_path=None,
+        workflow_hint="base"
     )
 
     # Guardar en disco en uploads/portadas/
@@ -1952,11 +2046,52 @@ async def generar_imagen_vineta_panel(
 
     # Detectar si la descripción menciona explícitamente cambio de ropa o desnudo para NO inyectar ropa_tipica contradictoria
     import re as _re_vineta
+
+    def _limpiar_frases_camara(texto_en: str) -> str:
+        """Elimina cualquier repetición de encuadre/ángulo de cámara dentro de descripciones de escena o personaje."""
+        if not texto_en:
+            return ""
+        frases = [
+            plano_en,
+            encuadre_en,
+            angulo_en,
+            "overhead bird's-eye top-down shot",
+            "overhead top-down shot",
+            "extreme low angle worm's-eye nadir shot looking straight up",
+            "first-person POV subjective camera perspective",
+            "dynamic tilted dutch angle shot",
+            "low angle shot looking up",
+            "high angle shot looking down",
+            "dramatic low angle shot",
+            "extreme wide establishing shot, vast landscape, full scene",
+            "wide establishing shot, full scene",
+            "wide establishing shot",
+            "american cowboy three-quarter shot",
+            "medium close-up chest-up shot",
+            "extreme close-up face shot",
+            "full body shot",
+            "macro detail shot",
+            "close-up shot",
+            "medium shot",
+        ]
+        res = texto_en
+        for frase_cam in sorted({f.strip() for f in frases if f and f.strip()}, key=len, reverse=True):
+            res = _re_vineta.sub(
+                rf"(?:^|[,\.;]\s*){_re_vineta.escape(frase_cam)}(?=\s*(?:[,\.;]|$))",
+                "",
+                res,
+                flags=_re_vineta.IGNORECASE,
+            )
+        return _re_vineta.sub(r"\s*,\s*,+", ", ", res).strip(" ,.;")
     omite_ropa_tipica = bool(_re_vineta.search(
         r"(cambi[aá]ndose|desnud|sin\s+ropa|en\s+ropa\s+interior|\bnude\b|\bnaked\b|\bundress)",
         descripcion_escena,
         flags=_re_vineta.IGNORECASE,
     ))
+    es_primer_plano_1p = (len(datos.personajes_ids or []) == 1) and any(
+        k in plano_norm
+        for k in ("primer plano", "(pp)", "primerísimo", "primerisimo", "(ppp)", "close-up", "closeup")
+    )
 
     # B. Extracción y Anclajes de Personajes Activos (ADN Visual en inglés)
     anclajes_personajes = []
@@ -1978,9 +2113,9 @@ async def generar_imagen_vineta_panel(
             if raw_dna.lower().startswith(p.nombre.lower()):
                 raw_dna = raw_dna[len(p.nombre):].lstrip(": -")
 
-            if omite_ropa_tipica:
-                # Eliminar menciones de vestimenta y accesorios del ADN (blouse, shirt, dress, boots, basket, etc.)
-                # para que la calibración de visión no vuelva a vestir al personaje
+            if omite_ropa_tipica or es_primer_plano_1p:
+                # Eliminar menciones de vestimenta de torso/piernas/botas (y en PP/PPP priorizar pelo + ojos + rasgos faciales
+                # para que la emoción/expresión facial entre en la ventana prioritaria de CLIP-77)
                 sin_wearing = _re_vineta.sub(
                     r",?\s*\bwearing\b[^,.;]*",
                     "",
@@ -1989,9 +2124,12 @@ async def generar_imagen_vineta_panel(
                 )
                 patron_ropa_residual = _re_vineta.compile(
                     r"\b(blouse|blouses|shirt|shirts|dress|dresses|skirt|skirts|pinafore|apron|aprons|"
-                    r"cloak|cloaks|cape|capes|tunic|tunics|robe|robes|trousers|pants|boots|boot|"
-                    r"basket|baskets|jar|jars|armor|armour|coat|coats|vest|jacket|hat|scarf|belt|"
-                    r"camisa|blusa|vestido|falda|delantal|capa|túnica|tunica|pantalones|botas|cesta|armadura|abrigo)\b",
+                    r"cloak|cloaks|cape|capes|tunic|tunics|robe|robes|jeans|denim|shorts|leggings|"
+                    r"trousers|pants|boots|boot|shoes|sandals|sneakers|heels|stockings|socks|"
+                    r"basket|baskets|jar|jars|armor|armour|breastplate|gauntlets|greaves|coat|coats|vest|jacket|"
+                    r"hat|scarf|belt|collar|trim|lining|sleeves|gloves|glove|uniform|suit|sweater|turtleneck|jumpsuit|"
+                    r"bag|backpack|pouch|holster|"
+                    r"camisa|blusa|vestido|falda|delantal|capa|túnica|tunica|pantalones|vaqueros|botas|zapatos|guantes|cintur[oó]n|cesta|armadura|abrigo)\b",
                     flags=_re_vineta.IGNORECASE,
                 )
                 segmentos_limpios = []
@@ -2004,7 +2142,8 @@ async def generar_imagen_vineta_panel(
                     segmentos_limpios.append(seg_trim)
                 desc_personaje = ", ".join(segmentos_limpios).strip(" ,.") or "character"
             else:
-                ropa = (p.ropa_tipica or getattr(p, "vestimenta", None) or "casual clothes").strip()
+                ropa_raw_char = (p.ropa_tipica or getattr(p, "vestimenta", None) or "casual clothes").strip()
+                ropa = _re_vineta.sub(r"^(?:wearing|lleva|viste)\s+", "", ropa_raw_char, flags=_re_vineta.IGNORECASE).strip() or "casual clothes"
                 if "wearing " in raw_dna.lower():
                     desc_personaje = raw_dna
                 else:
@@ -2021,25 +2160,81 @@ async def generar_imagen_vineta_panel(
                         trad_char or desc_personaje,
                         nombres_protegidos=[p.nombre]
                     )
-                desc_personaje = ai_router._limpiar_relleno_y_planos_prompt(trad_char or desc_personaje, quitar_planos=True)
+                desc_personaje = _limpiar_frases_camara(
+                    ai_router._limpiar_relleno_y_planos_prompt(trad_char or desc_personaje, quitar_planos=True)
+                )
+            # Limpieza anti-duplicado 'wearing wearing' y cualquier resto español en vestimenta
+            if ai_router.contiene_espanol(desc_personaje):
+                desc_personaje = ai_router.traducir_escena_asistida(desc_personaje, nombres_protegidos=[p.nombre])
+            desc_personaje = _re_vineta.sub(r"\b(wearing)(?:\s+\1)+\b", r"\1", desc_personaje, flags=_re_vineta.IGNORECASE)
 
             # Evitar repetir el nombre del personaje dos veces dentro de su descriptor compacto
             if desc_personaje.lower().startswith(p.nombre.lower()):
                 desc_personaje = desc_personaje[len(p.nombre):].lstrip(": ,-")
             desc_personaje = ai_router._sanitizar_anti_subvinetas(desc_personaje, inyectar_si_falta=False)
-            max_char_desc = 120 if len(datos.personajes_ids) == 1 else (68 if len(datos.personajes_ids) == 2 else 48)
+            # ADN sensible al encuadre: en GPG/PG elimina micro-rasgos faciales para no forzar zoom a las caras
+            desc_personaje = filtrar_adn_por_encuadre(desc_personaje, plano_camara) or desc_personaje
+            # En escenas de 2 personajes, acotar a los 4-5 rasgos más contrastantes para no saturar CLIP (77 tokens)
+            if len(datos.personajes_ids) == 2:
+                clausulas_2p = [c.strip() for c in desc_personaje.split(",") if c.strip()][:5]
+                desc_personaje = ", ".join(clausulas_2p)
+            max_char_desc = (
+                75 if es_primer_plano_1p
+                else (120 if len(datos.personajes_ids) == 1 else (76 if len(datos.personajes_ids) == 2 else 48))
+            )
             if len(desc_personaje) > max_char_desc:
-                desc_personaje = desc_personaje[:max_char_desc].rsplit(",", 1)[0].strip(" ,.") or desc_personaje[:max_char_desc].strip(" ,.")
+                desc_personaje = recortar_en_limite_palabra(desc_personaje, max_char_desc)
 
             anclajes_personajes.append(f"{p.nombre} ({desc_personaje})")
             personajes_activos.append((p, desc_personaje))
 
+        # Anti-bleeding en escenas de 2 personajes (contagio de barba/edad):
+        # Si uno tiene barba/bigote o es mayor y el otro es joven/sin barba, inyectar 'clean-shaven young' al segundo.
+        if len(personajes_activos) == 2:
+            _patron_barba_edad = _re_vineta.compile(
+                r"\b(beard|bearded|mustache|moustache|white beard|gray hair|grey hair|elderly|barba|bigote|anciano|viejo|canas)\b"
+                r"|(?<!-)\bold\s+(?:man|woman|captain|sailor|mentor|druid|wizard|pirate|knight|warrior|king|queen|lady|person|master|sage|figure)\b",
+                flags=_re_vineta.IGNORECASE,
+            )
+            _patron_solo_barba = _re_vineta.compile(
+                r"\b(beard|bearded|mustache|moustache|barba|bigote)\b",
+                flags=_re_vineta.IGNORECASE,
+            )
+            ctx_p0 = f"{personajes_activos[0][0].descripcion_fisica or ''} {personajes_activos[0][0].adn_visual or ''} {personajes_activos[0][1]}"
+            ctx_p1 = f"{personajes_activos[1][0].descripcion_fisica or ''} {personajes_activos[1][0].adn_visual or ''} {personajes_activos[1][1]}"
+            p0_mayor_barba = bool(_patron_barba_edad.search(ctx_p0))
+            p1_mayor_barba = bool(_patron_barba_edad.search(ctx_p1))
+            p0_barbudo = bool(_patron_solo_barba.search(ctx_p0))
+            p1_barbudo = bool(_patron_solo_barba.search(ctx_p1))
+
+            for idx_joven, (es_otro_mayor_barba, es_propio_barbudo, es_propio_mayor) in (
+                (0, (p1_mayor_barba, p0_barbudo, p0_mayor_barba)),
+                (1, (p0_mayor_barba, p1_barbudo, p1_mayor_barba)),
+            ):
+                if es_otro_mayor_barba and not es_propio_barbudo and not es_propio_mayor:
+                    p_obj, p_desc = personajes_activos[idx_joven]
+                    if "clean-shaven" not in p_desc.lower():
+                        nuevo_desc = f"clean-shaven young, {p_desc}" if p_desc else "clean-shaven young"
+                        personajes_activos[idx_joven] = (p_obj, nuevo_desc)
+                        anclajes_personajes[idx_joven] = f"{p_obj.nombre} ({nuevo_desc})"
+
     # C. Traducción y Condensación Semántica al Inglés preservando nombres propios y sin sub-viñetas
-    scene_action_en = ai_router.optimizar_descripcion_escena_con_llm(
-        texto_escena_es=datos.prompt,
-        personajes_info=nombres_personajes,
-        plano_en=plano_en
+    asegurar_estilo_proyecto(proyecto, db)
+    es_propio = (getattr(proyecto, "modo_creacion", "") == "propio")
+    estilo_id = (
+        getattr(proyecto, "estilo_visual", None)
+        or (None if es_propio else getattr(proyecto, "estilo_legendario", None))
+        or ("propio" if es_propio else "mortadela_y_salchichon")
     )
+    _tok_estilo_ctx = ai_router.set_active_style_context(estilo_id)
+    try:
+        scene_action_en = ai_router.optimizar_descripcion_escena_con_llm(
+            texto_escena_es=datos.prompt,
+            personajes_info=nombres_personajes,
+            plano_en=plano_en
+        )
+    finally:
+        ai_router.reset_active_style_context(_tok_estilo_ctx)
 
     # Fallback de seguridad: si scene_action_en sigue en español, forzar traducción asistida protegiendo nombres propios
     if ai_router.contiene_espanol(scene_action_en):
@@ -2048,36 +2243,88 @@ async def generar_imagen_vineta_panel(
             nombres_protegidos=nombres_personajes
         )
     scene_action_en = ai_router._limpiar_relleno_y_planos_prompt(scene_action_en, quitar_planos=True)
+    scene_action_en = _limpiar_frases_camara(scene_action_en)
     scene_action_en = ai_router._sanitizar_anti_subvinetas(scene_action_en, inyectar_si_falta=False)
 
-    # D. Inyección de Tokens de la Biblia de Estilos (style_bibles.json o estilo propio) sin etiquetas de split-panel
-    asegurar_estilo_proyecto(proyecto, db)
-    es_propio = (getattr(proyecto, "modo_creacion", "") == "propio")
-    estilo_id = (
-        getattr(proyecto, "estilo_visual", None)
-        or (None if es_propio else getattr(proyecto, "estilo_legendario", None))
-        or ("propio" if es_propio else "mortadela_y_salchichon")
+    # D. Inyección de Tokens de la Biblia de Estilos (prefijo SDXL real sin triggers fantasma) sin etiquetas de split-panel
+    from services.ai_orchestrator import (
+        purgar_fotorrealismo_si_2d,
+        _purgar_palabras_meta_camara,
+        sanitizar_estilo_occidental_si_aplica,
     )
-    style_tokens = get_style_tokens(estilo_id)
-    extra_sp = getattr(proyecto, "style_prompt", None) or getattr(proyecto, "system_prompt_maestro", None)
-    if extra_sp and not (es_propio and esta_contaminado_bruguera(extra_sp)):
-        if extra_sp.strip().lower() not in style_tokens.lower():
-            style_tokens = f"{style_tokens}, {extra_sp}" if style_tokens else extra_sp
-    style_tokens = ai_router._sanitizar_anti_subvinetas(style_tokens, inyectar_si_falta=True)
+    from services.image_generator import ESTILOS_GRUPO_ANIME
+    scene_action_en = _purgar_palabras_meta_camara(scene_action_en)
+    scene_action_en = sanitizar_estilo_occidental_si_aplica(scene_action_en, estilo_id=estilo_id)
+    estilo_id_limpio = (estilo_id or "").replace("legendario_", "").replace("aleatorio_", "").strip().lower()
+    es_estilo_animagine = estilo_id_limpio in ESTILOS_GRUPO_ANIME
+    scene_action_en = purgar_fotorrealismo_si_2d(scene_action_en, estilo_id=estilo_id)
+    style_tokens = obtener_prefijo_estilo_sdxl(estilo_id) or get_style_tokens(estilo_id)
+    if es_propio:
+        extra_sp = getattr(proyecto, "style_prompt", None) or getattr(proyecto, "system_prompt_maestro", None)
+        if extra_sp and not esta_contaminado_bruguera(extra_sp):
+            if extra_sp.strip().lower() not in style_tokens.lower():
+                style_tokens = f"{style_tokens}, {extra_sp}" if style_tokens else extra_sp
+    # Purgar triggers fantasma si hubiera alguno residual
+    style_tokens = ", ".join(
+        s.strip()
+        for s in (style_tokens or "").split(",")
+        if s.strip() and not es_trigger_fantasma_estilo(s.strip(), estilo_id)
+    )
+    # Sanitizar split-panel en style_tokens; en Animagine reservamos 'single scene illustration, full bleed' para el cierre del prompt
+    style_tokens = ai_router._sanitizar_anti_subvinetas(style_tokens, inyectar_si_falta=(not es_estilo_animagine))
 
-    # D2. Motor Iceberg Parte 1 (Bloqueo estricto de número de personajes) y Parte 2 (Proporciones adultas)
+    # D2. Motor Iceberg Parte 1 (Bloqueo estricto de número de personajes), Escudo de Género/Edad y Parte 2 (Proporciones adultas)
+    from data.style_bibles import (
+        es_personaje_mayor_o_anciano,
+        MALE_ONLY_PANEL_NEGATIVE,
+        FEMALE_ONLY_PANEL_NEGATIVE,
+        ELDERLY_MALE_SUBJECT_PREFIX,
+    )
     bloque_conteo = ""
-    bloques_neg_vineta = []
+    bloques_neg_vineta = [
+        "giant floating head, disembodied head in sky, montage, split panel, diagonal split, black divider bar, multiple views, "
+        "camera, holding camera, photographer, tripod"
+    ]
+    neg_estilo_vineta = get_style_negative_tokens(estilo_id)
+    if neg_estilo_vineta:
+        bloques_neg_vineta.append(neg_estilo_vineta)
     n_personajes = len(personajes_activos)
+    generos_activos = [detectar_genero_personaje(p_obj, desc_en) for p_obj, desc_en in personajes_activos]
+
+    # Escudo de género en NEGATIVO ICEBERG (solo masculino -> bloquear rasgos femeninos; solo femenino -> bloquear masculinos)
+    if n_personajes >= 1:
+        if all(g == "male" for g in generos_activos):
+            bloques_neg_vineta.append(MALE_ONLY_PANEL_NEGATIVE)
+        elif all(g == "female" for g in generos_activos):
+            bloques_neg_vineta.append(FEMALE_ONLY_PANEL_NEGATIVE)
+
     if n_personajes == 1:
         char_obj, char_desc_en = personajes_activos[0]
-        genero_char = detectar_genero_personaje(char_obj, char_desc_en)
-        if genero_char == "female":
-            bloque_conteo = "1girl, solo, single character"
-        elif genero_char == "male":
-            bloque_conteo = "1boy, solo, single character"
+        genero_char = generos_activos[0]
+        es_anciano_masc = (genero_char == "male") and es_personaje_mayor_o_anciano(char_obj, char_desc_en)
+        es_gpg_pg_conteo = any(
+            k in plano_norm
+            for k in ("gran plano general", "(gpg)", "plano general", "(pg)", "wide", "panorámic", "panoramic")
+        )
+        pref_anciano_1p = "old man, elderly male" if es_gpg_pg_conteo else ELDERLY_MALE_SUBJECT_PREFIX
+        if es_estilo_animagine:
+            if genero_char == "female":
+                bloque_conteo = "1girl, solo"
+            elif es_anciano_masc:
+                bloque_conteo = f"{pref_anciano_1p}, solo"
+            elif genero_char == "male":
+                bloque_conteo = "1boy, solo"
+            else:
+                bloque_conteo = "solo"
         else:
-            bloque_conteo = "solo, single character"
+            if genero_char == "female":
+                bloque_conteo = "1girl, solo, single character"
+            elif es_anciano_masc:
+                bloque_conteo = f"{pref_anciano_1p}, solo, single character"
+            elif genero_char == "male":
+                bloque_conteo = "1boy, solo, single character"
+            else:
+                bloque_conteo = "solo, single character"
 
         menciona_grupo_o_abrazo = bool(_re_vineta.search(
             r"\b(multitud|crowd|guardias|abrazo)\b",
@@ -2087,112 +2334,326 @@ async def generar_imagen_vineta_panel(
         if not menciona_grupo_o_abrazo:
             bloques_neg_vineta.append(SOLO_ANTI_CLONE_NEGATIVE)
     elif n_personajes == 2:
-        g1 = detectar_genero_personaje(personajes_activos[0][0], personajes_activos[0][1])
-        g2 = detectar_genero_personaje(personajes_activos[1][0], personajes_activos[1][1])
+        g1, g2 = generos_activos[0], generos_activos[1]
         if {g1, g2} == {"male", "female"}:
-            bloque_conteo = "1boy and 1girl, two distinct characters"
+            bloque_conteo = "1boy and 1girl, two characters standing apart, left and right"
         elif g1 == "male" and g2 == "male":
-            bloque_conteo = "2boys, two distinct characters"
+            bloque_conteo = "2boys, two characters standing apart, left and right"
         elif g1 == "female" and g2 == "female":
-            bloque_conteo = "2girls, two distinct characters"
+            bloque_conteo = "2girls, two characters standing apart, left and right"
         else:
-            bloque_conteo = "2 people, two distinct characters"
+            bloque_conteo = "2 people, two characters standing apart, left and right"
         bloques_neg_vineta.append(PAIR_ANTI_CLONE_NEGATIVE)
+        _barba_re = _re_vineta.compile(
+            r"\b(?:beard|bearded|mustache|moustache|barba|bigote)\b",
+            flags=_re_vineta.IGNORECASE,
+        )
+        alguno_tiene_barba = any(
+            bool(_barba_re.search(" ".join(
+                str(x) for x in (
+                    getattr(p_obj, "descripcion_fisica", None) or "",
+                    getattr(p_obj, "adn_visual", None) or "",
+                    d_en or "",
+                ) if x
+            )))
+            for p_obj, d_en in personajes_activos
+        )
+        neg_par_2p = (
+            "solo, single person, color bleeding, swapped hair colors, identical faces, swapped clothes, twin faces, cloned characters, "
+            "split screen, split panel, dividing line, vertical divider, comic gutter, two panels, collage"
+            if alguno_tiene_barba
+            else (
+                "solo, single person, color bleeding, swapped hair colors, identical faces, swapped clothes, shared beard, twin faces, cloned characters, "
+                "split screen, split panel, dividing line, vertical divider, comic gutter, two panels, collage"
+            )
+        )
+        bloques_neg_vineta.append(neg_par_2p)
 
+    es_plano_general_neg = any(
+        k in plano_norm
+        for k in ("gran plano general", "(gpg)", "plano general", "(pg)", "wide", "panorámic", "panoramic")
+    )
+    if es_plano_general_neg:
+        bloques_neg_vineta.append("close-up, portrait, headshot, cropped faces, tight framing")
+
+    es_plano_pe_pa = any(k in plano_norm for k in (
+        "plano entero", "(pe)", "full shot", "full body",
+        "plano americano", "(pa)", "3/4",
+    ))
     es_plano_cuerpo = (
-        any(k in plano_norm for k in (
-            "plano entero", "(pe)", "full shot", "full body",
-            "plano americano", "3/4",
-            "plano general", "(pg)", "(gpg)", "wide",
-        ))
+        es_plano_pe_pa
+        or any(k in plano_norm for k in ("plano general", "(pg)", "(gpg)", "wide"))
         or (
             datos.aspect_ratio == "3:4"
             and not any(k in plano_norm for k in ("primerísimo", "primerisimo", "(ppp)", "detalle", "(pd)", "macro"))
         )
     )
     bloque_proporciones = ""
-    if (not es_estilo_caricatura_o_chibi(estilo_id)) and es_plano_cuerpo:
-        bloque_proporciones = ADULT_PROPORTIONS_POSITIVE
-        bloques_neg_vineta.append(ADULT_PROPORTIONS_NEGATIVE)
+    if not es_estilo_caricatura_o_chibi(estilo_id):
+        if es_estilo_animagine:
+            # Animagine XL ya mantiene proporciones correctas: usar solo 'adult proportions' en PE/PA (nunca en PP/PM)
+            if es_plano_pe_pa:
+                bloque_proporciones = "adult proportions"
+                bloques_neg_vineta.append(ADULT_PROPORTIONS_NEGATIVE)
+        elif es_plano_cuerpo:
+            bloque_proporciones = ADULT_PROPORTIONS_POSITIVE
+            bloques_neg_vineta.append(ADULT_PROPORTIONS_NEGATIVE)
 
-    prompt_negativo_vineta = ", ".join(bloques_neg_vineta) if bloques_neg_vineta else None
+    # Deduplicar cláusulas del NEGATIVO ICEBERG preservando orden (evita repetir giant floating head, etc.)
+    _vistos_neg_vin = set()
+    _tags_neg_unicos = []
+    for _bloque_n in bloques_neg_vineta:
+        for _tag_n in [t.strip() for t in (_bloque_n or "").split(",") if t.strip()]:
+            _low_n = _tag_n.lower()
+            if _low_n not in _vistos_neg_vin:
+                _vistos_neg_vin.add(_low_n)
+                _tags_neg_unicos.append(_tag_n)
+    prompt_negativo_vineta = ", ".join(_tags_neg_unicos) if _tags_neg_unicos else None
 
-    # Balanceo de presupuesto CLIP SDXL en modo local (680 chars) con prioridad absoluta para scene_action_en (>= 340 chars íntegros)
-    es_modo_local = (ai_router.get_ai_provider_mode() == "local")
-    limite_longitud = 680 if es_modo_local else 1800
-    if es_modo_local:
-        max_style = 125 if anclajes_personajes else 175
-        if len(style_tokens) > max_style:
-            sufijo_single = "single scene illustration, full bleed"
-            base_style = style_tokens.replace(sufijo_single, "").strip(" ,.")
-            corte_base = max(40, max_style - len(sufijo_single) - 2)
-            base_rec = base_style[:corte_base].rsplit(",", 1)[0].strip(" ,.") or base_style[:corte_base].strip(" ,.")
-            style_tokens = f"{base_rec}, {sufijo_single}" if base_rec else sufijo_single
+    # Nivel 2A (1 personaje), Nivel 2B (2 personajes con attn_mask regional) y Nivel 2C (texto regional):
+    # Activar SOLO si el encuadre NO es Gran Plano General (GPG) ni Plano General (PG) ni Plano Detalle (PD)
+    # y los personajes tienen retrato oficial real en disco bajo `uploads/`.
+    def _avatar_real_en_uploads(char_obj) -> Optional[str]:
+        raw_av = (getattr(char_obj, "avatar_url", None) or "").strip()
+        if not raw_av or "uploads/" not in raw_av.replace("\\", "/").lower():
+            return None
+        cand_a = Path(raw_av.lstrip("/"))
+        cand_b = Path("backend") / raw_av.lstrip("/")
+        if (cand_a.exists() and cand_a.is_file()) or (cand_b.exists() and cand_b.is_file()):
+            return raw_av
+        return None
 
-        # Reservar al menos 340 caracteres íntegros para la escena/acción del usuario (jamás amputar la acción)
-        max_action = max(340, 420 if not anclajes_personajes else 360)
-        if len(scene_action_en) > max_action:
-            scene_action_en = (
-                scene_action_en[:max_action].rsplit(",", 1)[0].strip(" ,.")
-                or scene_action_en[:max_action].rsplit(" ", 1)[0].strip(" ,.")
-            )
+    char_img_path = None
+    face_ref_path = None
+    face_ref_personaje_id = None
+    face_refs_regional = None
+    es_encuadre_compatible_face = (not es_plano_general_neg) and not any(
+        k in plano_norm for k in ("plano detalle", "(pd)", "macro")
+    )
+    if es_encuadre_compatible_face:
+        if len(personajes_activos) == 1:
+            primer_char = personajes_activos[0][0]
+            av1 = _avatar_real_en_uploads(primer_char)
+            if av1:
+                face_ref_path = av1
+                face_ref_personaje_id = primer_char.id
+        elif len(personajes_activos) == 2:
+            char1 = personajes_activos[0][0]
+            char2 = personajes_activos[1][0]
+            av1 = _avatar_real_en_uploads(char1)
+            av2 = _avatar_real_en_uploads(char2)
+            if av1 and av2:
+                face_refs_regional = [(av1, char1.id), (av2, char2.id)]
 
-        # Ajustar el ADN de personajes al espacio restante dentro de los 680 chars para que scene_action_en nunca se recorte
-        if anclajes_personajes:
-            fijo_len = (
-                len(style_tokens)
-                + len(bloque_conteo)
-                + len(plano_en)
-                + len(bloque_proporciones)
-                + len(scene_action_en)
-                + 40
-            )
-            espacio_personajes = max(60, limite_longitud - fijo_len)
-            por_personaje = max(36, espacio_personajes // len(anclajes_personajes))
-            anclajes_recortados = []
-            for anch in anclajes_personajes:
-                if len(anch) > por_personaje:
-                    rec = anch[: max(24, por_personaje - 1)].rsplit(",", 1)[0].strip(" ,.") or anch[: max(24, por_personaje - 1)].strip(" ,.")
-                    if "(" in rec and not rec.endswith(")"):
-                        rec = rec.rstrip(" ,.") + ")"
-                    anclajes_recortados.append(rec)
+    # Nivel 2C (`regional_prompts`): en Animagine activar SIEMPRE con 2 personajes en encuadre compatible
+    # (sin plus-face); en otros checkpoints activar cuando haya 2 retratos oficiales en disco.
+    # Omitimos los anclajes de personajes del prompt base solo cuando hay 2 retratos regionales en disco;
+    # si aún no hay retratos en disco, mantenemos `On the left: ... | On the right: ...` también en el base.
+    tiene_regional_prompts_2p = bool(
+        len(personajes_activos) == 2
+        and es_encuadre_compatible_face
+        and (es_estilo_animagine or (face_refs_regional and len(face_refs_regional) == 2))
+    )
+    es_regional_2p_activo = bool(
+        len(personajes_activos) == 2 and face_refs_regional and len(face_refs_regional) == 2
+    )
+    regional_prompts = None
+    if tiene_regional_prompts_2p:
+        # Nivel 2C: construir prompts exclusivos [prompt_p1, prompt_p2] para ConditioningSetMask
+        # evitando que los rasgos de pelo/ropa de un personaje contaminen al otro en CLIP global.
+        tags_estilo_breve = [
+            s.strip()
+            for s in (style_tokens or "").split(",")
+            if s.strip() and "single continuous full-bleed" not in s.lower()
+        ][:3]
+        style_prefix_breve = ", ".join(tags_estilo_breve)
+        if len(style_prefix_breve) > 110:
+            style_prefix_breve = recortar_en_limite_palabra(style_prefix_breve, 110)
+
+        regional_prompts = []
+        es_encuadre_amplio_reg = es_plano_pe_pa or es_plano_general_neg
+        es_escena_mixta_2p = len(generos_activos) == 2 and set(generos_activos) == {"male", "female"}
+        _barba_reg_re = _re_vineta.compile(
+            r"\b(?:beard|bearded|mustache|moustache|barba|bigote)\b",
+            flags=_re_vineta.IGNORECASE,
+        )
+        for p_reg, desc_reg in personajes_activos:
+            g_reg = detectar_genero_personaje(p_reg, desc_reg)
+            es_anciano_reg = (g_reg == "male") and es_personaje_mayor_o_anciano(p_reg, desc_reg)
+            # NUNCA incluir la palabra 'solo' ni 'single character' en regional_prompts de 2 personajes
+            # (en Animagine XL 4.0 'solo' anula '2boys' y colapsa la viñeta a 1 solo personaje).
+            # En PE/PA/PG usar 'old man, elderly male' SIN 'mature angular face' para evitar zoom facial.
+            # En escenas mixtas (1boy and 1girl), blindar al hombre mayor con 'masculine' (y 'bearded' si lleva barba).
+            if g_reg == "female":
+                tag_gen_reg = "1girl"
+            elif es_anciano_reg:
+                base_anciano_reg = "old man, elderly male" if es_encuadre_amplio_reg else ELDERLY_MALE_SUBJECT_PREFIX
+                if es_escena_mixta_2p:
+                    texto_barba_reg = " ".join(
+                        str(x) for x in (
+                            getattr(p_reg, "descripcion_fisica", None) or "",
+                            getattr(p_reg, "adn_visual", None) or "",
+                            desc_reg or "",
+                        ) if x
+                    )
+                    tiene_barba_reg = bool(_barba_reg_re.search(texto_barba_reg))
+                    tag_gen_reg = f"{base_anciano_reg}, masculine, bearded" if tiene_barba_reg else f"{base_anciano_reg}, masculine"
                 else:
-                    anclajes_recortados.append(anch)
-            anclajes_personajes = anclajes_recortados
+                    tag_gen_reg = base_anciano_reg
+            elif g_reg == "male":
+                tag_gen_reg = "1boy"
+            else:
+                tag_gen_reg = "character"
+            desc_reg_clean = purgar_fotorrealismo_si_2d(desc_reg, estilo_id=estilo_id)
+            desc_reg_clean = _re_vineta.sub(
+                r"\b(?:solo|single\s+character|single\s+person)\b",
+                "",
+                desc_reg_clean,
+                flags=_re_vineta.IGNORECASE,
+            )
+            desc_reg_clean = _re_vineta.sub(r"\s*,\s*,+", ", ", desc_reg_clean).strip(" ,.")
+            partes_reg = [x for x in (style_prefix_breve, tag_gen_reg, desc_reg_clean) if x and x.strip()]
+            prompt_p_reg = ", ".join(partes_reg).strip(" ,.")
+            if len(prompt_p_reg) > 300:
+                prompt_p_reg = recortar_en_limite_palabra(prompt_p_reg, 300)
+            regional_prompts.append(prompt_p_reg)
+    elif n_personajes >= 2:
+        # En escenas multi-personaje sin regional_prompts, reforzar también a personajes masculinos ancianos en su anclaje
+        for idx_anc, (p_anc, desc_anc) in enumerate(personajes_activos):
+            if generos_activos[idx_anc] == "male" and es_personaje_mayor_o_anciano(p_anc, desc_anc):
+                if "elderly male" not in desc_anc.lower():
+                    nuevo_desc_anc = f"{ELDERLY_MALE_SUBJECT_PREFIX}, {desc_anc}" if desc_anc else ELDERLY_MALE_SUBJECT_PREFIX
+                    personajes_activos[idx_anc] = (p_anc, nuevo_desc_anc)
+                    anclajes_personajes[idx_anc] = f"{p_anc.nombre} ({nuevo_desc_anc})"
+
+    # Balanceo estricto de presupuesto CLIP SDXL en modo local (<= 640 chars) preservando
+    # SIEMPRE `style_tokens` completos y el bloque de personajes sin recortarlos al final.
+    es_modo_local = (ai_router.get_ai_provider_mode() == "local")
+    limite_longitud = 640 if es_modo_local else 1800
+
+    def _construir_bloque_personajes(anclajes_lista: list, accion_txt: str) -> str:
+        if not anclajes_lista:
+            return ""
+        if len(anclajes_lista) == 1:
+            # En viñetas de 1 personaje evitar el prefijo redundante 'Characters in panel:' para ahorrar tokens CLIP
+            return anclajes_lista[0]
+        accion_low = (accion_txt or "").lower()
+        tiene_pos = any(sp in accion_low for sp in [
+            "on the left", "in the center", "on the right", "to the left", "to the right", "in the middle"
+        ])
+        if tiene_pos:
+            return f"Characters in panel: {'; '.join(anclajes_lista)}"
+        if len(anclajes_lista) == 2:
+            return (
+                f"single unified scene, two characters together in frame, "
+                f"On the left: {anclajes_lista[0]} | On the right: {anclajes_lista[1]}"
+            )
+        posiciones = ["On the left", "In the center", "On the right"]
+        bloque_pos = []
+        for idx_p, anch_p in enumerate(anclajes_lista):
+            pos = posiciones[idx_p] if idx_p < len(posiciones) else f"Character {idx_p+1}"
+            bloque_pos.append(f"{pos}: {anch_p}")
+        return f"Characters in panel: {'. '.join(bloque_pos)}"
+
+    if es_modo_local:
+        # 1. Calcular presupuesto disponible tras los bloques fijos intocables (style_tokens + conteo + plano)
+        anclajes_para_base = [] if es_regional_2p_activo else anclajes_personajes
+        bloque_pers_preview = (
+            "single unified scene, two characters together in frame"
+            if es_regional_2p_activo
+            else _construir_bloque_personajes(anclajes_para_base, scene_action_en)
+        )
+        fijos_base = (
+            len(style_tokens)
+            + (len(bloque_conteo) + 2 if bloque_conteo else 0)
+            + (len(plano_en) + 2 if plano_en else 0)
+            + (len(bloque_proporciones) + 2 if bloque_proporciones else 0)
+            + (38 if "single scene illustration" not in (style_tokens or "").lower() else 0)
+            + 10
+        )
+
+        # 2. Si el conjunto excede 640 chars, compactar primero descripciones secundarias de personajes y luego escena
+        if fijos_base + len(scene_action_en) + len(bloque_pers_preview) > limite_longitud:
+            # Reservar espacio íntegro para los personajes (mínimo 90 chars si hay personajes en base)
+            if anclajes_para_base:
+                espacio_para_escena_y_chars = max(120, limite_longitud - fijos_base)
+                # Si la escena es muy larga, acotar escena dejando margen real para el bloque de personajes
+                max_action_din = max(110, espacio_para_escena_y_chars - min(len(bloque_pers_preview), 210))
+                if len(scene_action_en) > max_action_din:
+                    scene_action_en = recortar_en_limite_palabra(scene_action_en, max_action_din)
+                # Ajustar limpiamente los descriptores de personajes al hueco exacto restante (sin cortar style_tokens ni palabras)
+                espacio_chars = max(60, limite_longitud - fijos_base - len(scene_action_en) - 70)
+                por_personaje = max(28, espacio_chars // len(anclajes_para_base))
+                anclajes_recortados = []
+                for anch in anclajes_para_base:
+                    if len(anch) > por_personaje:
+                        rec = recortar_en_limite_palabra(anch, por_personaje)
+                        anclajes_recortados.append(rec)
+                    else:
+                        anclajes_recortados.append(anch)
+                anclajes_personajes = anclajes_recortados
+                # Re-verificar longitud total tras compactar personajes; si aún rebasa, acotar escena y personajes sin perder el bloque
+                bloque_pers_post = _construir_bloque_personajes(anclajes_personajes, scene_action_en)
+                sobrante = (fijos_base + len(scene_action_en) + len(bloque_pers_post) + 4) - limite_longitud
+                if sobrante > 0 and len(scene_action_en) > 45:
+                    nuevo_max_act = max(45, len(scene_action_en) - sobrante - 4)
+                    scene_action_en = recortar_en_limite_palabra(scene_action_en, nuevo_max_act)
+                bloque_pers_post2 = _construir_bloque_personajes(anclajes_personajes, scene_action_en)
+                sobrante2 = (fijos_base + len(scene_action_en) + len(bloque_pers_post2) + 4) - limite_longitud
+                if sobrante2 > 0 and anclajes_personajes:
+                    overhead_pers = len(bloque_pers_post2) - sum(len(a) for a in anclajes_personajes)
+                    hueco_anclajes = max(len(anclajes_personajes) * 14, limite_longitud - fijos_base - len(scene_action_en) - overhead_pers - 4)
+                    por_p_final = max(14, hueco_anclajes // len(anclajes_personajes))
+                    anclajes_personajes = [
+                        recortar_en_limite_palabra(a, por_p_final) if len(a) > por_p_final else a
+                        for a in anclajes_personajes
+                    ]
+            else:
+                extra_reg = (len(bloque_pers_preview) + 2) if es_regional_2p_activo else 0
+                max_action_solo = max(100, limite_longitud - fijos_base - extra_reg - 6)
+                if len(scene_action_en) > max_action_solo:
+                    scene_action_en = recortar_en_limite_palabra(scene_action_en, max_action_solo)
 
     # E. Semilla Coordinada numérica para KSampler (NO inyectar como texto en el prompt)
     seed_final = datos.seed if datos.seed is not None else ((proyecto_id * 1000) + (datos.pagina_num * 100) + datos.vineta_num)
 
-    # F. Ensamblado Maestro SDXL CLIP: Estilo -> Conteo estricto -> Plano -> Proporciones adultas -> Acción -> Personajes compactos
+    # F. Ensamblado Maestro SDXL CLIP:
+    # - En modo 1 personaje (prioridad 77 tokens CLIP):
+    #   <style_tokens compactos>, <1boy/1girl, solo>, <Nombre + color de pelo + prenda clave>, <acción y escenario>, <encuadre corto>
+    # - En modo regional 2P (Nivel 2C): `prompt_escena_base` lleva estilo + encuadre + escena/acción general
+    #   SIN listar ahí los rasgos de ropa/pelo de cada personaje (van exclusivos en `regional_prompts`).
+    # - En modo estándar (0 o 2+ personajes sin regional): Estilo -> Conteo -> Plano -> Proporciones -> Acción -> Personajes.
+    es_un_personaje_clip = (n_personajes == 1 and not es_regional_2p_activo and len(anclajes_personajes) == 1)
     partes_prompt = []
-    if style_tokens:
-        partes_prompt.append(style_tokens.rstrip('.'))
-    if bloque_conteo:
-        partes_prompt.append(bloque_conteo)
+    if es_un_personaje_clip:
+        if style_tokens:
+            partes_prompt.append(style_tokens.rstrip("., "))
+        if bloque_conteo:
+            partes_prompt.append(bloque_conteo)
+        partes_prompt.append(anclajes_personajes[0].rstrip("., "))
+        if scene_action_en.strip():
+            partes_prompt.append(scene_action_en.rstrip("., "))
+        if plano_en:
+            partes_prompt.append(plano_en.rstrip("., "))
+        if bloque_proporciones:
+            partes_prompt.append(bloque_proporciones.rstrip("., "))
+    else:
+        if style_tokens:
+            partes_prompt.append(style_tokens.rstrip('.'))
+        if bloque_conteo:
+            partes_prompt.append(bloque_conteo)
 
-    partes_prompt.append(plano_en)
-    if bloque_proporciones:
-        partes_prompt.append(bloque_proporciones)
-    partes_prompt.append(scene_action_en.rstrip('.'))
+        partes_prompt.append(plano_en)
+        if bloque_proporciones:
+            partes_prompt.append(bloque_proporciones)
+        if es_regional_2p_activo:
+            partes_prompt.append("single unified scene, two characters together in frame")
+        partes_prompt.append(scene_action_en.rstrip('.'))
 
-    # Aislamiento espacial multi-personaje con desduplicación inteligente
-    if anclajes_personajes:
-        scene_action_lower = scene_action_en.lower()
-        tiene_posicion_espacial = any(sp in scene_action_lower for sp in [
-            "on the left", "in the center", "on the right", "to the left", "to the right", "in the middle"
-        ])
-
-        if tiene_posicion_espacial or len(anclajes_personajes) == 1:
-            partes_prompt.append(f"Characters in panel: {'; '.join(anclajes_personajes)}")
-        elif len(anclajes_personajes) == 2:
-            partes_prompt.append(f"Characters in panel: On the left: {anclajes_personajes[0]}. On the right: {anclajes_personajes[1]}")
-        else:
-            posiciones = ["On the left", "In the center", "On the right"]
-            bloque_pos = []
-            for idx, anch in enumerate(anclajes_personajes):
-                pos = posiciones[idx] if idx < len(posiciones) else f"Character {idx+1}"
-                bloque_pos.append(f"{pos}: {anch}")
-            partes_prompt.append(f"Characters in panel: {'. '.join(bloque_pos)}")
+        if not es_regional_2p_activo:
+            bloque_personajes_final = _construir_bloque_personajes(anclajes_personajes, scene_action_en)
+            if bloque_personajes_final:
+                partes_prompt.append(bloque_personajes_final)
 
     # Supresión de sombreado realista solo para estilos planos / escuela Bruguera
     plano_camara_lower = plano_camara.lower()
@@ -2200,9 +2661,20 @@ async def generar_imagen_vineta_panel(
     if es_estilo_plano_bruguera and any(k in plano_camara_lower for k in ["medio", "primer", "medium", "close-up", "closeup"]):
         partes_prompt.append("clean 2D flat colors, no cross-hatching, single scene illustration, full bleed")
 
-    prompt_ensamblado = ". ".join([p.strip() for p in partes_prompt if p.strip()]) + "."
+    # Restaurar 'single scene illustration, full bleed' en todas las viñetas (al cierre en Animagine para no desplazar CLIP-77)
+    prompt_pre_bleed = " ".join(partes_prompt).lower()
+    if "single scene illustration" not in prompt_pre_bleed:
+        partes_prompt.append("single scene illustration, full bleed")
 
-    # G. Guardrail Estricto de Longitud (680 chars en modo local para ventana CLIP SDXL; 1800 en cloud)
+    separador_prompt = ", " if es_un_personaje_clip else ". "
+    prompt_ensamblado = separador_prompt.join([p.strip() for p in partes_prompt if p.strip()]) + "."
+    prompt_ensamblado = _purgar_palabras_meta_camara(prompt_ensamblado)
+    prompt_ensamblado = purgar_fotorrealismo_si_2d(prompt_ensamblado, estilo_id=estilo_id)
+    prompt_ensamblado = sanitizar_estilo_occidental_si_aplica(prompt_ensamblado, estilo_id=estilo_id)
+    if not prompt_ensamblado.endswith("."):
+        prompt_ensamblado += "."
+
+    # G. Guardrail Estricto de Longitud (<= 640 chars en modo local; 1800 en cloud)
     prompt_final = asegurar_longitud_prompt(prompt_ensamblado, limite_max=limite_longitud)
 
     # H. Auditoría en Terminal y Persistencia
@@ -2210,6 +2682,8 @@ async def generar_imagen_vineta_panel(
     print(f">>> [FLUX.1 INFERENCE] PROMPT FINAL COMPILADO (Longitud: {len(prompt_final)} chars):")
     print(prompt_final)
     print(f">>> ESTILO ACTIVO: {estilo_id} | SEED: {seed_final} | PERSONAJES: {nombres_personajes}")
+    if regional_prompts:
+        print(f">>> REGIONAL PROMPTS (Nivel 2C): LEFT='{regional_prompts[0]}' | RIGHT='{regional_prompts[1]}'")
     if prompt_negativo_vineta:
         print(f">>> NEGATIVO ICEBERG: {prompt_negativo_vineta}")
     print("="*70 + "\n")
@@ -2223,24 +2697,13 @@ async def generar_imagen_vineta_panel(
         vineta.dialogo = datos.dialogo
     db.commit()
 
-    # Identificar si el primer personaje seleccionado tiene avatar guardado en disco
-    char_img_path = None
-    if datos.personajes_ids:
-        primer_char = db.query(models.Personaje).filter(
-            models.Personaje.id == datos.personajes_ids[0],
-            models.Personaje.id_proyecto == proyecto_id
-        ).first()
-        if primer_char and primer_char.avatar_url:
-            cand = Path(primer_char.avatar_url.lstrip("/"))
-            if cand.exists():
-                char_img_path = str(cand)
-            else:
-                cand_b = Path("backend") / primer_char.avatar_url.lstrip("/")
-                if cand_b.exists():
-                    char_img_path = str(cand_b)
-
     pose_id = getattr(datos, "pose_id", None)
-    controlnet_mode = getattr(datos, "controlnet_mode", "openpose") or "openpose"
+    controlnet_mode_raw = getattr(datos, "controlnet_mode", "openpose")
+    controlnet_mode = controlnet_mode_raw or "openpose"
+    sin_controlnet_activo = (not pose_id) or (
+        str(controlnet_mode_raw or "").strip().lower() in ("none", "disabled", "")
+    )
+    workflow_hint_vineta = "facedetailer" if sin_controlnet_activo else "controlnet"
 
     # 6. Generación con motor gráfico local ComfyUI y telemetría blindada
     import time
@@ -2259,9 +2722,15 @@ async def generar_imagen_vineta_panel(
             character_image_path=char_img_path,
             pose_path=pose_id,
             controlnet_mode=controlnet_mode,
+            workflow_hint=workflow_hint_vineta,
             num_personajes=len(datos.personajes_ids or []),
             lora_strength_override=getattr(datos, "lora_strength_override", None),
             prompt_negativo=prompt_negativo_vineta,
+            face_ref_path=face_ref_path,
+            face_ref_personaje_id=face_ref_personaje_id,
+            face_refs_regional=face_refs_regional,
+            regional_prompts=regional_prompts,
+            encuadre=plano_camara,
         )
         latency_ms = max(1, int((time.time() - t_start) * 1000))
         real_vin_telemetry = ai_router.get_last_image_telemetry()

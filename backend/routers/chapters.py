@@ -4,10 +4,12 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Any
+import json
 
 from database.database import get_db
 from database.models import Capitulo, Pagina, Proyecto, Usuario
+from services.text_engine import _extraer_y_normalizar_plano_vineta
 from models.schemas import (
     CapituloCrearRequest,
     CapituloActualizarRequest,
@@ -22,6 +24,56 @@ from models.schemas import (
 from utils.dependencies import get_current_user
 
 router = APIRouter(prefix="/chapters", tags=["Capítulos y Páginas"])
+
+
+def _normalizar_planos_guion_json(guion_raw: Any) -> Any:
+    """
+    Normaliza prefijos redundantes de plano ('Plano general: ...', 'Primer plano: ...', etc.)
+    en guiones ya guardados en BD al cargarlos o guardarlos, sincronizando `plano` y `angulo_camara`.
+    """
+    if not guion_raw:
+        return guion_raw
+    era_str = isinstance(guion_raw, str)
+    datos = guion_raw
+    if era_str:
+        try:
+            datos = json.loads(guion_raw)
+        except Exception:
+            return guion_raw
+    if not isinstance(datos, dict):
+        return guion_raw
+
+    cambiado = False
+    for clave_lista in ("escenas", "paginas", "pages"):
+        lista = datos.get(clave_lista)
+        if not isinstance(lista, list):
+            continue
+        nuevas_pags = []
+        for pag in lista:
+            if not isinstance(pag, dict):
+                nuevas_pags.append(pag)
+                continue
+            vinetas = pag.get("vinetas")
+            if isinstance(vinetas, list):
+                nuevas_vins = []
+                for vin in vinetas:
+                    if isinstance(vin, dict):
+                        norm = _extraer_y_normalizar_plano_vineta(vin)
+                        if norm != vin:
+                            cambiado = True
+                        nuevas_vins.append(norm)
+                    else:
+                        nuevas_vins.append(vin)
+                pag_copia = dict(pag)
+                pag_copia["vinetas"] = nuevas_vins
+                nuevas_pags.append(pag_copia)
+            else:
+                nuevas_pags.append(pag)
+        datos[clave_lista] = nuevas_pags
+
+    if not cambiado:
+        return guion_raw
+    return json.dumps(datos, ensure_ascii=False) if era_str else datos
 
 
 # ─── CAPÍTULOS ───────────────────────────────────────────────────────────────
@@ -77,10 +129,10 @@ async def crear_capitulo(
         db.add(nuevo)
         capitulo_obj = nuevo
 
-    # Propagar a nivel de proyecto si corresponde
-    if sinopsis_val and (not proyecto.sinopsis or num == 1):
+    # Propagar a nivel de proyecto solo si el proyecto aún no tiene sinopsis / guion oficial guardado
+    if sinopsis_val and not (proyecto.sinopsis or "").strip():
         proyecto.sinopsis = sinopsis_val
-    if guion_val and (not proyecto.guion_json or num == 1):
+    if guion_val and not proyecto.guion_json:
         proyecto.guion_json = guion_val
 
     db.commit()
@@ -109,6 +161,10 @@ async def listar_capitulos(
     capitulos = db.query(Capitulo).filter(
         Capitulo.id_proyecto == proyecto_id
     ).order_by(Capitulo.numero).all()
+
+    for cap in capitulos:
+        if cap.guion_json:
+            cap.guion_json = _normalizar_planos_guion_json(cap.guion_json)
 
     return capitulos
 
@@ -142,12 +198,13 @@ async def actualizar_capitulo(
     sinopsis_val = datos.sinopsis if datos.sinopsis is not None else getattr(datos, 'resumen', None)
     if sinopsis_val is not None:
         capitulo.sinopsis = sinopsis_val
-        if capitulo.numero == 1 or not proyecto.sinopsis:
+        if not (proyecto.sinopsis or "").strip():
             proyecto.sinopsis = sinopsis_val
     guion_val = datos.guion_json if datos.guion_json is not None else getattr(datos, 'escenas_json', None)
     if guion_val is not None:
+        guion_val = _normalizar_planos_guion_json(guion_val)
         capitulo.guion_json = guion_val
-        if capitulo.numero == 1 or not proyecto.guion_json:
+        if not proyecto.guion_json:
             proyecto.guion_json = guion_val
 
     db.commit()

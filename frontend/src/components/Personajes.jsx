@@ -87,32 +87,32 @@ export default function Personajes({ proyecto, onActualizar }) {
   // Eliminar personaje
   const handleEliminar = async (personaje) => {
     if (!projectId || !personaje?.id) return
-    if (!confirm(`¿Eliminar al personaje '${personaje.nombre}' de la obra?`)) return
+    if (!confirm(t('characters.deleteConfirm', { name: personaje.nombre }))) return
 
     const res = await eliminarPersonaje(projectId, personaje.id)
     if (res?.exito) {
-      setNotificacion({ tipo: 'exito', texto: `Personaje '${personaje.nombre}' eliminado.` })
+      setNotificacion({ tipo: 'exito', texto: t('characters.page.deletedSuccess', { name: personaje.nombre }) })
       setTimeout(() => setNotificacion(null), 3000)
       if (onActualizar) onActualizar()
     } else {
-      setNotificacion({ tipo: 'error', texto: res?.error || 'Error al eliminar personaje.' })
+      setNotificacion({ tipo: 'error', texto: res?.error || t('characters.page.deleteError') })
     }
   }
 
   // Calibrar ADN visual con Visión IA
   const handleCalibrarAdn = async (personaje) => {
     if (!projectId || !personaje?.id) return
-    setNotificacion({ tipo: 'info', texto: `Analizando avatar de ${personaje.nombre} con Visión IA (Ollama)...` })
+    setNotificacion({ tipo: 'info', texto: t('characters.page.calibratingInfo', { name: personaje.nombre }) })
     const res = await calibrarAdnVision(projectId, personaje.id)
     if (res?.exito) {
       setNotificacion({
         tipo: 'exito',
-        texto: `🧬 ¡ADN Visual de ${personaje.nombre} calibrado con éxito! Rasgos inmutables fijados.`
+        texto: t('characters.page.calibratedSuccess', { name: personaje.nombre })
       })
       setTimeout(() => setNotificacion(null), 4000)
       if (onActualizar) onActualizar()
     } else {
-      setNotificacion({ tipo: 'error', texto: res?.error || 'Error al calibrar ADN con Visión.' })
+      setNotificacion({ tipo: 'error', texto: res?.error || t('characters.page.calibrateError') })
     }
   }
 
@@ -138,19 +138,19 @@ export default function Personajes({ proyecto, onActualizar }) {
           invalidarBorradorPortada?.()
           setNotificacion({
             tipo: 'exito',
-            texto: `✨ ¡Se importaron ${cant} personaje(s) sugeridos del guion exitosamente!`
+            texto: t('characters.page.importedSuccess', { count: cant })
           })
         } else {
           setNotificacion({
             tipo: 'info',
-            texto: 'No se encontraron nuevos personajes para importar o ya estaban registrados.'
+            texto: t('characters.page.importedNone')
           })
         }
         setTimeout(() => setNotificacion(null), 4000)
         if (onActualizar) onActualizar()
       }
     } catch (e) {
-      setNotificacion({ tipo: 'error', texto: 'Error al importar personajes del guion.' })
+      setNotificacion({ tipo: 'error', texto: t('characters.page.importError') })
     } finally {
       setImportando(false)
     }
@@ -183,21 +183,21 @@ export default function Personajes({ proyecto, onActualizar }) {
           <div>
             <div className="flex items-center gap-2">
               <h3 className="font-titulo text-lg font-black text-[var(--mep-text)] leading-tight">
-                Diseño y Ficha de Personajes
+                {t('characters.page.headerTitle')}
               </h3>
               {presetActual ? (
                 <span className="text-[10px] px-2.5 py-0.5 rounded-full border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-accent)] font-bold uppercase tracking-wider font-titulo flex items-center gap-1">
                   <Sparkles className="w-3 h-3 text-[var(--mep-accent)]" />
-                  <span>{presetActual.name || presetActual.nombre}</span>
+                  <span>{t(`legendaryStyles.${presetActual.id}.name`, { defaultValue: presetActual.name || presetActual.nombre })}</span>
                 </span>
               ) : (
                 <span className="text-[10px] px-2.5 py-0.5 rounded-full border border-[var(--mep-border)] bg-[var(--mep-bg)] font-bold uppercase tracking-wider text-[var(--mep-text-muted)] font-titulo">
-                  Modo {modo}
+                  {t('characters.page.modeBadge', { mode: modo })}
                 </span>
               )}
             </div>
             <p className="text-xs text-[var(--mep-text-muted)] font-medium mt-0.5">
-              Administra el elenco, fichas técnicas y genera retratos oficiales con tu Firma Visual activa (ComfyUI Local).
+              {t('characters.page.headerSubtitle')}
             </p>
           </div>
         </div>
@@ -209,14 +209,14 @@ export default function Personajes({ proyecto, onActualizar }) {
             onClick={handleImportarDelGuion}
             disabled={importando}
             className="py-2 px-3.5 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] hover:border-[var(--mep-accent)] text-[var(--mep-text)] font-titulo font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-            title="Importar personajes identificados en la sinopsis y capítulos"
+            title={t('characters.page.importTooltip')}
           >
             {importando ? (
               <Spinner size="xs" />
             ) : (
               <Sparkles className="w-4 h-4 text-[var(--mep-accent)]" />
             )}
-            <span>Importar Personajes del Guion</span>
+            <span>{t('characters.page.importFromScript')}</span>
           </button>
 
           <button
@@ -225,7 +225,7 @@ export default function Personajes({ proyecto, onActualizar }) {
             className="py-2 px-4 rounded-xl border border-[var(--mep-accent)] bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] font-titulo font-black text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <UserPlus className="w-4 h-4" />
-            <span>Crear Nuevo Personaje</span>
+            <span>{t('characters.page.createNewBtn')}</span>
           </button>
         </div>
 
@@ -253,7 +253,7 @@ export default function Personajes({ proyecto, onActualizar }) {
             onClick={() => setNotificacion(null)}
             className="text-[11px] underline font-bold cursor-pointer"
           >
-            Cerrar
+            {t('common.close')}
           </button>
         </div>
       )}
@@ -264,14 +264,14 @@ export default function Personajes({ proyecto, onActualizar }) {
         {/* Chips de Filtrado por Rol */}
         <div className="flex flex-wrap items-center gap-1.5">
           {[
-            { id: 'todos',          label: `Todos (${personajes.length})` },
-            { id: 'protagonista',   label: 'Protagonistas' },
-            { id: 'coprotagonista', label: 'Coprotagonistas' },
-            { id: 'antagonista',    label: 'Antagonistas' },
-            { id: 'rival',          label: 'Rivales' },
-            { id: 'mentor',         label: 'Mentores' },
-            { id: 'apoyo',          label: 'Apoyo' },
-            { id: 'secundario',     label: 'Secundarios' },
+            { id: 'todos',          label: `${t('common.all')} (${personajes.length})` },
+            { id: 'protagonista',   label: t('characters.filters.protagonista') },
+            { id: 'coprotagonista', label: t('characters.filters.coprotagonista') },
+            { id: 'antagonista',    label: t('characters.filters.antagonista') },
+            { id: 'rival',          label: t('characters.filters.rival') },
+            { id: 'mentor',         label: t('characters.filters.mentor') },
+            { id: 'apoyo',          label: t('characters.filters.apoyo') },
+            { id: 'secundario',     label: t('characters.filters.secundario') },
           ].map(f => {
             const activo = filtroRol === f.id
             return (
@@ -298,7 +298,7 @@ export default function Personajes({ proyecto, onActualizar }) {
             type="text"
             value={busqueda}
             onChange={(e) => setBusqueda(e.target.value)}
-            placeholder="Buscar por nombre o rasgo..."
+            placeholder={t('characters.page.searchPlaceholder')}
             className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)] font-medium"
           />
         </div>
@@ -308,7 +308,7 @@ export default function Personajes({ proyecto, onActualizar }) {
       {/* Estado de Carga */}
       {cargando && (
         <div className="py-12 text-center">
-          <Spinner texto="Cargando elenco de personajes..." size="md" />
+          <Spinner texto={t('characters.page.loadingCast')} size="md" />
         </div>
       )}
 
@@ -339,13 +339,13 @@ export default function Personajes({ proyecto, onActualizar }) {
           <div className="space-y-1">
             <h4 className="font-titulo font-black text-base text-[var(--mep-text)]">
               {busqueda || filtroRol !== 'todos'
-                ? 'No se encontraron personajes con estos filtros'
-                : 'Aún no hay personajes en este proyecto'}
+                ? t('characters.page.emptyFilteredTitle')
+                : t('characters.page.emptyTitle')}
             </h4>
             <p className="text-xs text-[var(--mep-text-muted)] max-w-md mx-auto">
               {busqueda || filtroRol !== 'todos'
-                ? 'Prueba a limpiar la búsqueda o cambiar el selector de roles.'
-                : 'Crea el protagonista y sus aliados manualmente o impórtalos directamente de la sinopsis generada por el Guionista IA.'}
+                ? t('characters.page.emptyFilteredDesc')
+                : t('characters.page.emptyDesc')}
             </p>
           </div>
 
@@ -356,7 +356,7 @@ export default function Personajes({ proyecto, onActualizar }) {
               className="py-2.5 px-4 rounded-xl border border-[var(--mep-accent)] bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] font-titulo font-bold text-xs flex items-center gap-1.5 cursor-pointer"
             >
               <Sparkles className="w-4 h-4" />
-              <span>Importar del Guion</span>
+              <span>{t('characters.page.importShortBtn')}</span>
             </button>
 
             <button
@@ -365,7 +365,7 @@ export default function Personajes({ proyecto, onActualizar }) {
               className="py-2.5 px-4 rounded-xl border border-[var(--mep-border)] bg-[var(--mep-bg)] hover:border-[var(--mep-accent)] text-[var(--mep-text)] font-titulo font-bold text-xs flex items-center gap-1.5 cursor-pointer"
             >
               <UserPlus className="w-4 h-4" />
-              <span>Crear Personaje</span>
+              <span>{t('characters.page.createShortBtn')}</span>
             </button>
           </div>
         </div>

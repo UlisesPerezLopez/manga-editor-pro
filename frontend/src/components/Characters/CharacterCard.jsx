@@ -2,18 +2,19 @@
 // Tarjeta entintada de personaje para MEP — Manga Editor Pro con renderizado de avatar y acciones rápidas.
 
 import { Pencil, Trash2, Sparkles, Image, Shield, Users, Eye, RefreshCw, Dna } from 'lucide-react'
+import { useTranslation } from 'react-i18next'
 import { getRoleBadge, getDefaultAvatar } from '../../assets/avatars'
 import { obtenerUrlImagen } from '../../services/api'
 import useAiStore from '../../store/aiStore'
 
 const CONFIG_ROL = {
-  protagonista:   { bg: 'bg-[var(--mep-bg)] text-[var(--mep-accent)] border-[var(--mep-accent)]', label: 'Protagonista' },
-  coprotagonista: { bg: 'bg-[var(--mep-bg)] text-[var(--mep-text)] border-[var(--mep-border)]',   label: 'Coprotagonista' },
-  antagonista:    { bg: 'bg-red-500/10 text-red-600 dark:text-red-300 border-red-500/40',          label: 'Antagonista' },
-  rival:          { bg: 'bg-[var(--mep-bg)] text-[var(--mep-text)] border-[var(--mep-border)]',   label: 'Rival' },
-  mentor:         { bg: 'bg-[var(--mep-ai-bg)] text-[var(--mep-ai-text)] border-[var(--mep-ai-border)]', label: 'Mentor' },
-  apoyo:          { bg: 'bg-[var(--mep-bg)] text-[var(--mep-text)] border-[var(--mep-border)]',   label: 'Apoyo' },
-  secundario:     { bg: 'bg-[var(--mep-bg)] text-[var(--mep-text-muted)] border-[var(--mep-border)]', label: 'Secundario' },
+  protagonista:   { bg: 'bg-[var(--mep-bg)] text-[var(--mep-accent)] border-[var(--mep-accent)]', labelKey: 'characters.roles.protagonista' },
+  coprotagonista: { bg: 'bg-[var(--mep-bg)] text-[var(--mep-text)] border-[var(--mep-border)]',   labelKey: 'characters.roles.coprotagonista' },
+  antagonista:    { bg: 'bg-red-500/10 text-red-600 dark:text-red-300 border-red-500/40',          labelKey: 'characters.roles.antagonista' },
+  rival:          { bg: 'bg-[var(--mep-bg)] text-[var(--mep-text)] border-[var(--mep-border)]',   labelKey: 'characters.roles.rival' },
+  mentor:         { bg: 'bg-[var(--mep-ai-bg)] text-[var(--mep-ai-text)] border-[var(--mep-ai-border)]', labelKey: 'characters.roles.mentor' },
+  apoyo:          { bg: 'bg-[var(--mep-bg)] text-[var(--mep-text)] border-[var(--mep-border)]',   labelKey: 'characters.roles.apoyo' },
+  secundario:     { bg: 'bg-[var(--mep-bg)] text-[var(--mep-text-muted)] border-[var(--mep-border)]', labelKey: 'characters.roles.secundario' },
 }
 
 export default function CharacterCard({
@@ -24,10 +25,12 @@ export default function CharacterCard({
   onCalibrarAdn,
   calibrando = false
 }) {
+  const { t } = useTranslation()
   const { aiMode, providerMode } = useAiStore()
   const esLocal = providerMode === 'local' || aiMode === 'local'
   const rol = (personaje.rol || 'secundario').toLowerCase()
   const configRol = CONFIG_ROL[rol] || CONFIG_ROL.secundario
+  const rolLabel = t(configRol.labelKey)
 
   const rawAvatar = personaje.avatar_url || personaje.avatar || personaje.imagen_url || null
   const avatarSrc = rawAvatar ? obtenerUrlImagen(rawAvatar) : getDefaultAvatar(rol)
@@ -52,7 +55,7 @@ export default function CharacterCard({
             />
             {personaje.avatar_url && (
               <div className="absolute bottom-0 inset-x-0 bg-[var(--mep-accent)] text-[var(--mep-accent-text)] text-[8px] font-bold text-center py-0.5 uppercase font-mono">
-                IA Retrato
+                {t('characters.card.portraitBadge')}
               </div>
             )}
           </div>
@@ -66,10 +69,10 @@ export default function CharacterCard({
               <span className={`inline-flex items-center text-[10px] px-2 py-0.5 rounded-md border font-titulo font-bold uppercase tracking-wider ${configRol.bg}`}>
                 <img
                   src={getRoleBadge(rol)}
-                  alt={configRol.label}
+                  alt={rolLabel}
                   className="w-3.5 h-3.5 inline-block mr-1 object-contain pointer-events-none"
                 />
-                <span>{configRol.label}</span>
+                <span>{rolLabel}</span>
               </span>
             </div>
           </div>
@@ -80,7 +83,7 @@ export default function CharacterCard({
           {personaje.descripcion_fisica && (
             <div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--mep-text-muted)] font-titulo block">
-                Rasgos Físicos
+                {t('characters.card.physicalTraits')}
               </span>
               <p className="text-[var(--mep-text)] leading-relaxed line-clamp-2 font-medium">
                 {personaje.descripcion_fisica}
@@ -91,7 +94,7 @@ export default function CharacterCard({
           {(personaje.ropa_tipica || personaje.vestimenta) && (
             <div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--mep-text-muted)] font-titulo block">
-                Vestimenta
+                {t('characters.card.outfit')}
               </span>
               <p className="text-[var(--mep-text)] leading-relaxed line-clamp-1 font-medium">
                 {personaje.ropa_tipica || personaje.vestimenta}
@@ -102,7 +105,7 @@ export default function CharacterCard({
           {personaje.personalidad && (
             <div>
               <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--mep-text-muted)] font-titulo block">
-                Personalidad
+                {t('characters.personality')}
               </span>
               <p className="text-[var(--mep-text)] leading-relaxed line-clamp-2 font-medium">
                 {personaje.personalidad}
@@ -115,7 +118,7 @@ export default function CharacterCard({
             <div className="p-2.5 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)]">
               <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--mep-accent)] font-titulo flex items-center gap-1">
                 <Dna className="w-3 h-3" />
-                <span>{esLocal ? 'ADN Visual Inmutable (ComfyUI Local)' : 'ADN Visual Inmutable (IA Cloud)'}</span>
+                <span>{esLocal ? t('characters.card.dnaLocal') : t('characters.card.dnaCloud')}</span>
               </span>
               <p className="text-[11px] text-[var(--mep-text-muted)] font-mono mt-0.5 line-clamp-2 leading-tight">
                 {personaje.adn_visual}
@@ -132,17 +135,17 @@ export default function CharacterCard({
               onClick={() => onCalibrarAdn?.(personaje)}
               disabled={calibrando}
               className="w-full py-2 px-3 rounded-lg border border-[var(--mep-ai-border)] bg-[var(--mep-ai-bg)] hover:opacity-90 text-[var(--mep-ai-text)] text-xs font-titulo font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              title={esLocal ? 'Analizar avatar con Visión IA (Ollama Local) para fijar rasgos inmutables en inglés' : 'Analizar avatar con Visión IA para fijar rasgos inmutables en inglés'}
+              title={esLocal ? t('characters.card.calibrateTooltipLocal') : t('characters.card.calibrateTooltipCloud')}
             >
               {calibrando ? (
                 <>
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  <span>Calibrando ADN con Visión...</span>
+                  <span>{t('characters.card.calibratingDna')}</span>
                 </>
               ) : (
                 <>
                   <Eye className="w-3.5 h-3.5 text-[var(--mep-accent)]" />
-                  <span>Calibrar ADN con Visión</span>
+                  <span>{t('characters.modal.calibrateDnaBtn')}</span>
                 </>
               )}
             </button>
@@ -156,30 +159,30 @@ export default function CharacterCard({
           type="button"
           onClick={() => onEditar?.(personaje)}
           className="py-1.5 px-2 rounded-lg border border-[var(--mep-border)] bg-[var(--mep-bg)] hover:border-[var(--mep-accent)] text-[var(--mep-text)] text-xs font-titulo font-bold transition-all flex items-center justify-center gap-1 cursor-pointer"
-          title="Editar ficha del personaje"
+          title={t('characters.card.editTooltip')}
         >
           <Pencil className="w-3.5 h-3.5 text-[var(--mep-accent)]" />
-          <span>Editar</span>
+          <span>{t('characters.card.editBtn')}</span>
         </button>
 
         <button
           type="button"
           onClick={() => onGenerarRetrato?.(personaje)}
           className="py-1.5 px-2 rounded-lg border border-[var(--mep-accent)] bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] text-xs font-titulo font-bold transition-all flex items-center justify-center gap-1 cursor-pointer"
-          title={esLocal ? 'Generar retrato artístico con Firma Visual (ComfyUI Local)' : 'Generar retrato artístico con Firma Visual (IA Cloud)'}
+          title={esLocal ? t('characters.card.portraitTooltipLocal') : t('characters.card.portraitTooltipCloud')}
         >
           <Sparkles className="w-3.5 h-3.5" />
-          <span>Retrato</span>
+          <span>{t('characters.card.portraitBtn')}</span>
         </button>
 
         <button
           type="button"
           onClick={() => onEliminar?.(personaje)}
           className="py-1.5 px-2 rounded-lg border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-300 text-xs font-titulo font-bold transition-all flex items-center justify-center gap-1 cursor-pointer"
-          title="Eliminar personaje"
+          title={t('characters.card.deleteTooltip')}
         >
           <Trash2 className="w-3.5 h-3.5" />
-          <span>Borrar</span>
+          <span>{t('characters.card.deleteBtn')}</span>
         </button>
       </div>
 

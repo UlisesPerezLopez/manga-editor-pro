@@ -57,10 +57,10 @@ export default function TemplatesSidebar({ canvasRef, onAplicarPlantilla, planti
 
   const getNombrePlantilla = (p) => {
     switch (p.id) {
-      case 'grid_1_splash': return t('editor.templatesSidebar.splash') || p.nombre
-      case 'grid_3_horizontal': return t('editor.templatesSidebar.twoHorizontal') || p.nombre
-      case 'grid_4_regular': return t('editor.templatesSidebar.bruguera') || p.nombre
-      case 'grid_5_action': return t('editor.templatesSidebar.actionFive') || p.nombre
+      case 'grid_1_splash': return t('editor.templatesSidebar.splash')
+      case 'grid_3_horizontal': return t('editor.templatesSidebar.twoHorizontal')
+      case 'grid_4_regular': return t('editor.templatesSidebar.classicGrid')
+      case 'grid_5_action': return t('editor.templatesSidebar.actionFive')
       default: return p.nombre
     }
   }
@@ -81,7 +81,7 @@ export default function TemplatesSidebar({ canvasRef, onAplicarPlantilla, planti
           className="w-full py-2 px-3 rounded-xl bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] font-titulo font-black text-xs flex items-center justify-center gap-1.5 shadow-sm transition-opacity cursor-pointer"
         >
           <PlusSquare className="w-4 h-4" />
-          <span>+ Añadir Marco Libre</span>
+          <span>{t('editor.templatesSidebar.addFreeFrame')}</span>
         </button>
       </div>
 
@@ -92,9 +92,9 @@ export default function TemplatesSidebar({ canvasRef, onAplicarPlantilla, planti
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-titulo font-black uppercase tracking-wider text-[var(--mep-accent)] flex items-center gap-1.5">
               <Shapes className="w-3.5 h-3.5" />
-              Marcos con Forma (Estilo Canva)
+              {t('editor.templatesSidebar.shapeFramesTitle')}
             </span>
-            <span className="text-[10px] font-mono text-[var(--mep-text-muted)]">9 formas</span>
+            <span className="text-[10px] font-mono text-[var(--mep-text-muted)]">{t('editor.templatesSidebar.shapesCount', { count: VECTOR_FRAME_SHAPES.length })}</span>
           </div>
 
           <div className="grid grid-cols-3 gap-1.5">
@@ -121,14 +121,14 @@ export default function TemplatesSidebar({ canvasRef, onAplicarPlantilla, planti
         <div className="border-t border-[var(--mep-border)] pt-3 space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-titulo font-black uppercase tracking-wider text-[var(--mep-text-muted)]">
-              Plantillas de Página
+              {t('editor.templatesSidebar.pageTemplatesTitle')}
             </span>
-            <span className="text-[10px] font-mono text-[var(--mep-text-muted)]">{plantillas.length} grids</span>
+            <span className="text-[10px] font-mono text-[var(--mep-text-muted)]">{t('editor.templatesSidebar.gridsCount', { count: plantillas.length })}</span>
           </div>
 
           {plantillas.length === 0 ? (
             <div className="p-4 text-center rounded-xl border border-dashed border-[var(--mep-border)] text-[var(--mep-text-muted)] text-xs">
-              {t('editor.templatesSidebar.noTemplates') || 'No se encontraron plantillas de página.'}
+              {t('editor.templatesSidebar.noTemplates')}
             </div>
           ) : (
             plantillas.map((p) => {

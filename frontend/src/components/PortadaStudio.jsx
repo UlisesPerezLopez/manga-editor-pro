@@ -4,6 +4,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
 import {
   Sparkles,
   Loader2,
@@ -36,22 +37,22 @@ import { FONT_GROUPS, ALL_FONTS } from '../data/fontCatalog'
 const TIPOGRAFIAS_PORTADA = ALL_FONTS
 
 const POSICIONES_VERTICALES = [
-  { id: 'superior', label: 'Superior', icon: AlignVerticalJustifyStart, tituloPosY: 7, autorPosY: 90 },
-  { id: 'centro', label: 'Centro', icon: AlignVerticalJustifyCenter, tituloPosY: 42, autorPosY: 90 },
-  { id: 'inferior', label: 'Inferior', icon: AlignVerticalJustifyEnd, tituloPosY: 72, autorPosY: 91 },
+  { id: 'superior', labelKey: 'coverStudio.posTop', icon: AlignVerticalJustifyStart, tituloPosY: 7, autorPosY: 90 },
+  { id: 'centro', labelKey: 'coverStudio.posCenter', icon: AlignVerticalJustifyCenter, tituloPosY: 42, autorPosY: 90 },
+  { id: 'inferior', labelKey: 'coverStudio.posBottom', icon: AlignVerticalJustifyEnd, tituloPosY: 72, autorPosY: 91 },
 ]
 
 const ASPECT_RATIOS = [
-  { val: '3:4', label: '3:4 (Cómic)' },
-  { val: '9:16', label: '9:16 (Vertical)' },
-  { val: '1:1', label: '1:1 (Cuadrada)' },
-  { val: '16:9', label: '16:9 (Panorámica)' },
+  { val: '3:4', labelKey: 'coverStudio.aspectComic' },
+  { val: '9:16', labelKey: 'coverStudio.aspectVertical' },
+  { val: '1:1', labelKey: 'coverStudio.aspectSquare' },
+  { val: '16:9', labelKey: 'coverStudio.aspectWide' },
 ]
 
 const TABS_CAPAS = [
-  { id: 'titulo', label: 'Título' },
-  { id: 'subtitulo', label: 'Subtítulo' },
-  { id: 'autor', label: 'Autor' },
+  { id: 'titulo', labelKey: 'coverStudio.layerTitle' },
+  { id: 'subtitulo', labelKey: 'coverStudio.layerSubtitle' },
+  { id: 'autor', labelKey: 'coverStudio.layerAuthor' },
 ]
 
 function normalizarHex(valor, fallback) {
@@ -271,6 +272,81 @@ async function cargarImagenParaCanvas(urlAbsoluta) {
   })
 }
 
+function obtenerFirmaProyecto(proyecto) {
+  return {
+    _projectName: String(proyecto?.nombre || '').trim(),
+    _createdAt: String(proyecto?.fecha_creacion || proyecto?.created_at || '').trim(),
+  }
+}
+
+function firmaCoincideConProyecto(obj, proyecto) {
+  if (!obj || typeof obj !== 'object') return false
+  const nombreActual = String(proyecto?.nombre || '').trim()
+  const nombreGuardado = typeof obj._projectName === 'string' ? obj._projectName.trim() : ''
+  if (!nombreGuardado || !nombreActual || nombreGuardado !== nombreActual) {
+    return false
+  }
+  const fechaActual = String(proyecto?.fecha_creacion || proyecto?.created_at || '').trim()
+  const fechaGuardada = typeof obj._createdAt === 'string' ? obj._createdAt.trim() : ''
+  if (fechaActual && fechaGuardada && fechaGuardada !== fechaActual) {
+    return false
+  }
+  return true
+}
+
+function purgarStoragePortadaObsoleto(proyectoId) {
+  if (!proyectoId) return
+  try {
+    ;[
+      `mep_cover_typo_${proyectoId}`,
+      `mep_portada_rotulacion_${proyectoId}`,
+      `mep_cover_base_${proyectoId}`,
+      `mep_portada_base_${proyectoId}`,
+      `mep_portada_prompt_${proyectoId}`,
+      `mep_cover_distilled_ts_${proyectoId}`,
+    ].forEach((k) => localStorage.removeItem(k))
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function leerPromptPortadaGuardado(proyecto) {
+  if (!proyecto?.id) return ''
+  const key = `mep_portada_prompt_${proyecto.id}`
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return ''
+    const parsed = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object' && firmaCoincideConProyecto(parsed, proyecto)) {
+      return typeof parsed.prompt === 'string' ? parsed.prompt.trim() : ''
+    }
+    // Entrada sin firma o de otro proyecto con ID reciclado -> purgar
+    localStorage.removeItem(key)
+    return ''
+  } catch {
+    // Formato plano antiguo sin firma de proyecto -> ignorar y purgar si no hay portada en servidor
+    if (!proyecto?.portada_url) {
+      try {
+        localStorage.removeItem(key)
+      } catch {}
+    }
+    return ''
+  }
+}
+
+function guardarPromptPortadaSeguro(proyecto, valor) {
+  if (!proyecto?.id) return
+  try {
+    const payload = {
+      prompt: valor,
+      ...obtenerFirmaProyecto(proyecto),
+    }
+    localStorage.setItem(`mep_portada_prompt_${proyecto.id}`, JSON.stringify(payload))
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function leerPortadaBaseLimpia(proyecto) {
   if (!proyecto?.id) {
     return proyecto?.portada_url || null
@@ -278,6 +354,21 @@ function leerPortadaBaseLimpia(proyecto) {
   const keyBase = `mep_cover_base_${proyecto.id}`
   const legacyKeyBase = `mep_portada_base_${proyecto.id}`
   try {
+    // Solo confiar en mep_cover_base_* si la firma del proyecto coincide o si el backend ya reporta portada_url
+    const rawTypo = localStorage.getItem(`mep_cover_typo_${proyecto.id}`)
+    let firmaValida = false
+    if (rawTypo) {
+      try {
+        firmaValida = firmaCoincideConProyecto(JSON.parse(rawTypo), proyecto)
+      } catch {
+        firmaValida = false
+      }
+    }
+    if (!firmaValida && !proyecto?.portada_url) {
+      localStorage.removeItem(keyBase)
+      localStorage.removeItem(legacyKeyBase)
+      return null
+    }
     const guardada = localStorage.getItem(keyBase) || localStorage.getItem(legacyKeyBase)
     if (guardada && !guardada.includes('_cover_titled')) {
       return guardada
@@ -308,6 +399,12 @@ function leerTypoGuardado(proyecto) {
       localStorage.getItem(`mep_portada_rotulacion_${proyecto.id}`)
     if (!raw) return defaults
     const parsed = JSON.parse(raw)
+    if (!firmaCoincideConProyecto(parsed, proyecto)) {
+      if (!proyecto?.portada_url) {
+        purgarStoragePortadaObsoleto(proyecto.id)
+      }
+      return defaults
+    }
     const posicion = parsed.posicion || parsed.posicionVertical || defaults.posicion
     const presetPos = POSICIONES_VERTICALES.find((p) => p.id === posicion) || POSICIONES_VERTICALES[0]
     return {
@@ -351,6 +448,7 @@ function leerTypoGuardado(proyecto) {
 }
 
 export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }) {
+  const { t } = useTranslation()
   const navigate = useNavigate()
   const {
     sinopsisGenerada,
@@ -457,14 +555,17 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
   const persistirTypoSync = useCallback(
     (overrides = {}) => {
       if (!proyecto?.id) return
-      const payload = construirPayloadRotulacion(overrides)
+      const payload = {
+        ...construirPayloadRotulacion(overrides),
+        ...obtenerFirmaProyecto(proyecto),
+      }
       try {
         localStorage.setItem(`mep_cover_typo_${proyecto.id}`, JSON.stringify(payload))
       } catch {
         // ignore quota errors
       }
     },
-    [proyecto?.id, construirPayloadRotulacion]
+    [proyecto?.id, proyecto?.nombre, proyecto?.fecha_creacion, proyecto?.created_at, construirPayloadRotulacion]
   )
 
   useEffect(() => {
@@ -534,8 +635,29 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
           if (r.aspectRatio) setAspectRatio(r.aspectRatio)
           setEstilosCapas(mezclarEstilos(r))
           try {
-            localStorage.setItem(`mep_cover_typo_${proyecto.id}`, JSON.stringify(r))
+            localStorage.setItem(
+              `mep_cover_typo_${proyecto.id}`,
+              JSON.stringify({ ...r, ...obtenerFirmaProyecto(proyecto) })
+            )
           } catch {}
+        } else if (!baseServidor && !oficialServidor) {
+          // Proyecto limpio sin portada ni rotulación en servidor: verificar si localStorage tiene firma válida
+          const rawLocal = localStorage.getItem(`mep_cover_typo_${proyecto.id}`)
+          let validoLocal = false
+          if (rawLocal) {
+            try {
+              validoLocal = firmaCoincideConProyecto(JSON.parse(rawLocal), proyecto)
+            } catch {
+              validoLocal = false
+            }
+          }
+          if (!validoLocal) {
+            purgarStoragePortadaObsoleto(proyecto.id)
+            setTituloTexto(proyecto?.nombre || '')
+            setSubtituloTexto('')
+            setAutorTexto('')
+            setPortadaBase(null)
+          }
         } else if (tieneCanvasAvanzado && baseAusenteOTitulada) {
           // Evitar dibujar un segundo título encima de la portada ya compuesta en Editor Avanzado
           setMostrarRotulacion(false)
@@ -558,17 +680,18 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
     const actual = proyecto?.portada_url || null
     setPortadaAdoptadaUrl(actual)
 
-    const keyBase = `mep_cover_base_${proyecto.id}`
-    const guardada = localStorage.getItem(keyBase) || localStorage.getItem(`mep_portada_base_${proyecto.id}`)
-    if (guardada && !guardada.includes('_cover_titled')) {
-      setPortadaBase(guardada)
+    const baseLimpia = leerPortadaBaseLimpia(proyecto)
+    if (baseLimpia && !baseLimpia.includes('_cover_titled')) {
+      setPortadaBase(baseLimpia)
     } else if (actual && !actual.includes('_cover_titled')) {
       setPortadaBase(actual)
       try {
-        localStorage.setItem(keyBase, actual)
+        localStorage.setItem(`mep_cover_base_${proyecto.id}`, actual)
       } catch {}
+    } else {
+      setPortadaBase(null)
     }
-  }, [proyecto?.id, proyecto?.portada_url])
+  }, [proyecto?.id, proyecto?.nombre, proyecto?.portada_url])
 
   // 2. Recargar ajustes si el usuario cambia a otro proyecto
   useEffect(() => {
@@ -645,15 +768,29 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
   const tieneSinopsisReal = sinopsisEfectiva.length >= 15
 
   const claveBorradorStorage = proyecto?.id
-    ? `mep_portada_prompt_${proyecto.id}_v${portadaVersion}`
+    ? `mep_portada_prompt_${proyecto.id}`
     : null
+
+  const [sinopsisActualizadaBadge, setSinopsisActualizadaBadge] = useState(false)
+
+  useEffect(() => {
+    if (!proyecto?.id) {
+      setSinopsisActualizadaBadge(false)
+      return
+    }
+    try {
+      const bibliaTs = Number(localStorage.getItem(`mep_biblia_ts_${proyecto.id}`) || 0)
+      const distilledTs = Number(localStorage.getItem(`mep_cover_distilled_ts_${proyecto.id}`) || 0)
+      setSinopsisActualizadaBadge(bibliaTs > 0 && bibliaTs > distilledTs)
+    } catch {
+      setSinopsisActualizadaBadge(false)
+    }
+  }, [proyecto?.id, portadaVersion, sinopsisEfectiva])
 
   const actualizarPromptPortada = (valor) => {
     setPromptPortada(valor)
     if (claveBorradorStorage) {
-      try {
-        localStorage.setItem(claveBorradorStorage, valor)
-      } catch {}
+      guardarPromptPortadaSeguro(proyecto, valor)
     }
   }
 
@@ -662,7 +799,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
       if (!proyecto?.id) return
       if (!tieneSinopsisReal) {
         if (!silencioso) {
-          setError('Genera primero la Sinopsis en Guionista IA (mínimo 15 caracteres) antes de destilar la portada.')
+          setError(t('coverStudio.errors.needSynopsis'))
         }
         return
       }
@@ -680,38 +817,42 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
             setTelemetriaPortada?.(res.data.ai_telemetry)
           }
           if (claveBorradorStorage) {
+            guardarPromptPortadaSeguro(proyecto, distilled)
             try {
-              localStorage.setItem(claveBorradorStorage, distilled)
+              localStorage.setItem(`mep_cover_distilled_ts_${proyecto.id}`, String(Date.now()))
             } catch {}
           }
+          setSinopsisActualizadaBadge(false)
           if (!silencioso) {
-            setMensaje('Escena editorial destilada desde tu sinopsis (composición atmosférica sin retratos estáticos).')
+            setMensaje(t('coverStudio.messages.distilledSuccess'))
           }
         }
       } catch (err) {
         if (!silencioso) {
-          setError(err.response?.data?.detail || 'No se pudo destilar el prompt desde la sinopsis.')
+          setError(err.response?.data?.detail || t('coverStudio.errors.distillError'))
         }
       } finally {
         setDestilandoPrompt(false)
       }
     },
-    [proyecto?.id, tieneSinopsisReal, claveBorradorStorage, setTelemetriaPortada]
+    [proyecto?.id, proyecto?.nombre, proyecto?.fecha_creacion, proyecto?.created_at, tieneSinopsisReal, claveBorradorStorage, setTelemetriaPortada, t]
   )
 
-  const claveDestilacion = `${proyecto?.id || ''}_${portadaVersion}_${sinopsisEfectiva.slice(0, 80)}`
+  const claveDestilacion = `${proyecto?.id || ''}_${sinopsisEfectiva.slice(0, 80)}`
   useEffect(() => {
     if (!proyecto?.id) return
     if (!tieneSinopsisReal) {
       if (distilledKeyRef.current !== `empty_${proyecto.id}`) {
         distilledKeyRef.current = `empty_${proyecto.id}`
-        setPromptPortada('')
+        const borradorPrevio = leerPromptPortadaGuardado(proyecto)
+        if (!borradorPrevio) {
+          setPromptPortada('')
+        }
       }
       return
     }
-    const borradorGuardado = claveBorradorStorage
-      ? (localStorage.getItem(claveBorradorStorage) || '').trim()
-      : ''
+    const borradorGuardado = leerPromptPortadaGuardado(proyecto)
+    // Nunca sobrescribir automáticamente un borrador ya existente o editado por el usuario
     if (borradorGuardado.length >= 15) {
       distilledKeyRef.current = claveDestilacion
       setPromptPortada(borradorGuardado)
@@ -721,12 +862,12 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
       distilledKeyRef.current = claveDestilacion
       handleDestilarPrompt(true)
     }
-  }, [proyecto?.id, tieneSinopsisReal, claveDestilacion, claveBorradorStorage, handleDestilarPrompt])
+  }, [proyecto?.id, proyecto?.nombre, tieneSinopsisReal, claveDestilacion, claveBorradorStorage, handleDestilarPrompt])
 
   const handleGenerarPortada = async () => {
     if (!proyecto?.id) return
     if (!promptPortada || promptPortada.trim().length < 15) {
-      setError('Describe la escena de portada con al menos 15 caracteres (o pulsa "Destilar desde Sinopsis").')
+      setError(t('coverStudio.errors.minPromptLength'))
       promptTextareaRef.current?.focus()
       return
     }
@@ -751,11 +892,11 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
         }
         setPortadaAdoptadaUrl(nuevaUrl)
         persistirTypoSync({ aspectRatio })
-        setMensaje('Ilustración base de portada generada. Ajusta la rotulación editorial y pulsa "Adoptar como Portada del Proyecto".')
+        setMensaje(t('coverStudio.messages.baseGeneratedSuccess'))
         onActualizar?.()
       }
     } catch (err) {
-      setError(err.response?.data?.detail || 'Error al generar la portada con IA.')
+      setError(err.response?.data?.detail || t('coverStudio.errors.generateError'))
     } finally {
       setGenerandoPortada(false)
     }
@@ -767,7 +908,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
     e.target.value = ''
     if (!file || !proyecto?.id) return
     if (file.size > 12 * 1024 * 1024) {
-      setError('La imagen base no debe superar los 12 MB.')
+      setError(t('coverStudio.errors.baseMaxSize'))
       return
     }
 
@@ -791,10 +932,10 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
         try {
           localStorage.setItem(`mep_cover_base_${proyecto.id}`, baseLimpiaUrl)
         } catch {}
-        setMensaje('Imagen base limpia subida y guardada en servidor. Ya puedes rotularla sin texto duplicado.')
+        setMensaje(t('coverStudio.messages.baseUploadedSuccess'))
         onActualizar?.()
       } catch (err) {
-        setError(err.response?.data?.detail || err.message || 'No se pudo subir la imagen base.')
+        setError(err.response?.data?.detail || err.message || t('coverStudio.errors.uploadBaseError'))
       } finally {
         setSubiendoBase(false)
       }
@@ -1001,12 +1142,12 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
       persistirTypoSync()
       setMensaje(
         usarComposicion
-          ? 'Portada rotulada y configuración editorial guardadas en servidor (tu ilustración base sigue editable).'
-          : 'Portada limpia adoptada como Portada Oficial del proyecto.'
+          ? t('coverStudio.messages.adoptedTitledSuccess')
+          : t('coverStudio.messages.adoptedCleanSuccess')
       )
       onActualizar?.()
     } catch (err) {
-      setError(err.response?.data?.detail || err.message || 'Error al adoptar la portada oficial.')
+      setError(err.response?.data?.detail || err.message || t('coverStudio.errors.adoptError'))
     } finally {
       setGuardandoPortada(false)
     }
@@ -1049,7 +1190,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
       document.body.removeChild(a)
       if (revocar) setTimeout(revocar, 1000)
     } catch (err) {
-      setError(err.message || 'No se pudo descargar la portada.')
+      setError(err.message || t('coverStudio.errors.downloadError'))
     } finally {
       setDescargandoPortada(false)
     }
@@ -1173,14 +1314,14 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-xl font-bold text-[var(--mep-text)] font-titulo">
-                Portada Oficial y Rotulación Editorial
+                {t('coverStudio.headerTitle')}
               </h2>
               <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[var(--mep-bg)] text-[var(--mep-accent)] border border-[var(--mep-border)]">
-                Paso 4 · Cubierta del Cómic
+                {t('coverStudio.stepBadge')}
               </span>
             </div>
             <p className="text-[var(--mep-text-muted)] text-sm mt-1">
-              Genera o sube tu ilustración base, personaliza Título, Subtítulo y Autor con 18 tipografías editoriales o ábrela en el Editor Avanzado (Canvas v3).
+              {t('coverStudio.headerSubtitle')}
             </p>
           </div>
         </div>
@@ -1188,7 +1329,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
         {portadaAdoptadaUrl && (
           <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-xl bg-[var(--mep-bg)] text-[var(--mep-accent)] border border-[var(--mep-border)]">
             <CheckCircle2 className="w-4 h-4" />
-            Portada oficial activa
+            {t('coverStudio.officialActiveBadge')}
           </span>
         )}
       </div>
@@ -1216,10 +1357,10 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-[var(--mep-text)] font-bold font-titulo text-sm flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-[var(--mep-accent)]" />
-                <span>1. Ilustración Base de Portada (Escena de Sinopsis o Imagen Propia)</span>
+                <span>{t('coverStudio.section1Title')}</span>
               </h3>
               <span className="text-[11px] text-[var(--mep-text-muted)]">
-                Sin retratos estáticos · Base limpia reutilizable
+                {t('coverStudio.section1Note')}
               </span>
             </div>
 
@@ -1227,9 +1368,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
               <div className="bg-[var(--mep-bg)] border border-[var(--mep-border)] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-2.5 text-[var(--mep-text)] text-xs leading-relaxed">
                   <AlertCircle className="w-4 h-4 text-[var(--mep-accent)] flex-shrink-0 mt-0.5" />
-                  <span>
-                    Genera primero la <strong>Sinopsis</strong> en el <strong>Guionista IA</strong> para que la IA destile una escena narrativa de cubierta fiel a tu historia.
-                  </span>
+                  <span>{t('coverStudio.noSynopsisHint')}</span>
                 </div>
                 {onIrAGuionista && (
                   <button
@@ -1238,7 +1377,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                     className="flex-shrink-0 px-3.5 py-2 rounded-lg bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] font-titulo font-bold text-xs flex items-center gap-1.5 transition-opacity cursor-pointer"
                   >
                     <BookOpen className="w-3.5 h-3.5" />
-                    <span>Ir a Guionista IA →</span>
+                    <span>{t('coverStudio.goToScriptwriterBtn')}</span>
                   </button>
                 )}
               </div>
@@ -1247,7 +1386,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
             {/* Selector de Formato / Aspect Ratio */}
             <div>
               <label className="text-xs font-semibold text-[var(--mep-text-muted)] block mb-1.5">
-                Formato / Relación de Aspecto
+                {t('coverStudio.aspectRatioLabel')}
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {ASPECT_RATIOS.map((ar) => (
@@ -1261,7 +1400,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                         : 'bg-[var(--mep-bg)] border-[var(--mep-border)] text-[var(--mep-text-muted)] hover:text-[var(--mep-text)]'
                     }`}
                   >
-                    {ar.label}
+                    {t(ar.labelKey)}
                   </button>
                 ))}
               </div>
@@ -1269,31 +1408,44 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
 
             {/* Prompt Visual de Portada */}
             <div>
-              <div className="flex items-center justify-between gap-2 mb-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                 <label className="text-xs font-semibold text-[var(--mep-text-muted)]">
-                  Descripción de Escena (Inglés destilado o Español)
+                  {t('coverStudio.scenePromptLabel')}
                 </label>
-                <button
-                  type="button"
-                  onClick={() => handleDestilarPrompt(false)}
-                  disabled={destilandoPrompt || generandoPortada || !tieneSinopsisReal}
-                  className="text-[11px] font-semibold text-[var(--mep-accent)] hover:opacity-80 flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
-                  title="Destilar la escena principal de la sinopsis con composición atmosférica de cubierta"
-                >
-                  {destilandoPrompt ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <RefreshCw className="w-3.5 h-3.5" />
+                <div className="flex flex-wrap items-center gap-2">
+                  {sinopsisActualizadaBadge && tieneSinopsisReal && (
+                    <button
+                      type="button"
+                      onClick={() => handleDestilarPrompt(false)}
+                      disabled={destilandoPrompt || generandoPortada}
+                      className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-600 dark:text-amber-300 hover:bg-amber-500/25 transition-colors cursor-pointer disabled:opacity-50"
+                      title={t('coverStudio.synopsisUpdatedTooltip')}
+                    >
+                      {t('coverStudio.synopsisUpdatedBadge')}
+                    </button>
                   )}
-                  <span>{destilandoPrompt ? 'Destilando escena...' : 'Destilar desde Sinopsis'}</span>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDestilarPrompt(false)}
+                    disabled={destilandoPrompt || generandoPortada || !tieneSinopsisReal}
+                    className="text-[11px] font-semibold text-[var(--mep-accent)] hover:opacity-80 flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
+                    title={t('coverStudio.distillTooltip')}
+                  >
+                    {destilandoPrompt ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
+                    <span>{destilandoPrompt ? t('coverStudio.distillingBtn') : t('coverStudio.distillBtn')}</span>
+                  </button>
+                </div>
               </div>
               <textarea
                 ref={promptTextareaRef}
                 value={promptPortada}
                 onChange={(e) => actualizarPromptPortada(e.target.value)}
                 rows={4}
-                placeholder="Describe el escenario icónico, la atmósfera, la acción dramática central y la silueta o protagonistas integrados en la escena..."
+                placeholder={t('coverStudio.scenePromptPlaceholder')}
                 className="w-full bg-[var(--mep-bg)] border border-[var(--mep-border)] rounded-xl px-3.5 py-2.5 text-[var(--mep-text)] placeholder:text-[var(--mep-text-muted)] text-xs leading-relaxed focus:outline-none focus:border-[var(--mep-accent)] resize-y"
               />
             </div>
@@ -1308,12 +1460,12 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                 {generandoPortada ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Generando Ilustración Base...</span>
+                    <span>{t('coverStudio.generatingBaseBtn')}</span>
                   </>
                 ) : (
                   <>
                     <Sparkles className="w-4 h-4" />
-                    <span>{portadaBase ? 'Regenerar Ilustración Base' : 'Generar Portada Oficial'}</span>
+                    <span>{portadaBase ? t('coverStudio.regenerateBaseBtn') : t('coverStudio.generateOfficialBtn')}</span>
                   </>
                 )}
               </button>
@@ -1323,17 +1475,17 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                 onClick={() => fileBaseInputRef.current?.click()}
                 disabled={subiendoBase || generandoPortada}
                 className="sm:col-span-5 py-3 px-3 bg-[var(--mep-bg)] hover:border-[var(--mep-accent)] border border-[var(--mep-border)] disabled:opacity-50 text-[var(--mep-text)] font-titulo font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer"
-                title="Sube una imagen limpia desde tu ordenador para guardarla como base reutilizable"
+                title={t('coverStudio.uploadBaseTooltip')}
               >
                 {subiendoBase ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin text-[var(--mep-accent)]" />
-                    <span>Subiendo base...</span>
+                    <span>{t('coverStudio.uploadingBaseBtn')}</span>
                   </>
                 ) : (
                   <>
                     <Upload className="w-4 h-4 text-[var(--mep-accent)]" />
-                    <span>Subir Imagen Base desde PC</span>
+                    <span>{t('coverStudio.uploadBaseBtn')}</span>
                   </>
                 )}
               </button>
@@ -1346,7 +1498,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
               <div className="flex items-center gap-2">
                 <Type className="w-4 h-4 text-[var(--mep-accent)]" />
                 <h3 className="text-[var(--mep-text)] font-bold font-titulo text-sm">
-                  2. Editor de Rotulación Editorial
+                  {t('coverStudio.section2Title')}
                 </h3>
               </div>
 
@@ -1355,10 +1507,10 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                   type="button"
                   onClick={handleRestablecerRotulacion}
                   className="px-2.5 py-1.5 rounded-lg bg-[var(--mep-bg)] hover:border-[var(--mep-accent)] text-[var(--mep-text-muted)] hover:text-[var(--mep-text)] border border-[var(--mep-border)] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
-                  title="Restablecer valores por defecto"
+                  title={t('coverStudio.resetTooltip')}
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Restablecer</span>
+                  <span>{t('coverStudio.resetBtn')}</span>
                 </button>
 
                 <button
@@ -1373,7 +1525,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                   }`}
                 >
                   {mostrarRotulacion ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                  <span>Rotulación: {mostrarRotulacion ? 'ON' : 'OFF'}</span>
+                  <span>{t('coverStudio.letteringToggle', { state: mostrarRotulacion ? 'ON' : 'OFF' })}</span>
                 </button>
               </div>
             </div>
@@ -1383,42 +1535,42 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="md:col-span-2">
                   <label className="text-xs font-semibold text-rdc-muted block mb-1">
-                    Título del Cómic
+                    {t('coverStudio.comicTitleLabel')}
                   </label>
                   <input
                     type="text"
                     value={tituloTexto}
                     onFocus={() => setTabCapa('titulo')}
                     onChange={(e) => setTituloTexto(e.target.value)}
-                    placeholder="Nombre oficial de tu obra"
+                    placeholder={t('coverStudio.comicTitlePlaceholder')}
                     className="w-full bg-rdc-secondary border border-rdc-border rounded-xl px-3.5 py-2.5 text-rdc-text text-sm font-semibold focus:outline-none focus:border-rdc-accent"
                   />
                 </div>
 
                 <div>
                   <label className="text-xs font-semibold text-rdc-muted block mb-1">
-                    Subtítulo / Volumen <span className="font-normal opacity-75">(opcional)</span>
+                    {t('coverStudio.subtitleLabel')} <span className="font-normal opacity-75">({t('coverStudio.optional')})</span>
                   </label>
                   <input
                     type="text"
                     value={subtituloTexto}
                     onFocus={() => setTabCapa('subtitulo')}
                     onChange={(e) => setSubtituloTexto(e.target.value)}
-                    placeholder="Ej: Volumen I · Cenizas del Norte"
+                    placeholder={t('coverStudio.subtitlePlaceholder')}
                     className="w-full bg-rdc-secondary border border-rdc-border rounded-xl px-3.5 py-2 text-rdc-text text-xs focus:outline-none focus:border-rdc-accent"
                   />
                 </div>
 
                 <div>
                   <label className="text-xs font-semibold text-rdc-muted block mb-1">
-                    Autor <span className="font-normal opacity-75">(opcional)</span>
+                    {t('coverStudio.authorLabel')} <span className="font-normal opacity-75">({t('coverStudio.optional')})</span>
                   </label>
                   <input
                     type="text"
                     value={autorTexto}
                     onFocus={() => setTabCapa('autor')}
                     onChange={(e) => setAutorTexto(e.target.value)}
-                    placeholder="Ej: Tu nombre artístico"
+                    placeholder={t('coverStudio.authorPlaceholder')}
                     className="w-full bg-rdc-secondary border border-rdc-border rounded-xl px-3.5 py-2 text-rdc-text text-xs focus:outline-none focus:border-rdc-accent"
                   />
                 </div>
@@ -1428,21 +1580,21 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
               <div className="bg-rdc-secondary/70 border border-rdc-border rounded-xl p-4 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-titulo font-bold uppercase tracking-wider text-rdc-muted">
-                    Estilo independiente por capa
+                    {t('coverStudio.layerStyleHeading')}
                   </span>
                   <div className="inline-flex rounded-lg bg-rdc-primary border border-rdc-border p-0.5">
-                    {TABS_CAPAS.map((t) => (
+                    {TABS_CAPAS.map((tab) => (
                       <button
-                        key={t.id}
+                        key={tab.id}
                         type="button"
-                        onClick={() => setTabCapa(t.id)}
+                        onClick={() => setTabCapa(tab.id)}
                         className={`px-3 py-1 rounded-md text-xs font-titulo font-bold transition-colors cursor-pointer ${
-                          tabCapa === t.id
+                          tabCapa === tab.id
                             ? 'bg-[var(--mep-accent)] text-[var(--mep-accent-text)] shadow-xs'
                             : 'text-[var(--mep-text-muted)] hover:text-[var(--mep-text)]'
                         }`}
                       >
-                        {t.label}
+                        {t(tab.labelKey)}
                       </button>
                     ))}
                   </div>
@@ -1452,7 +1604,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
                   <div className="md:col-span-7">
                     <label className="text-xs font-semibold text-rdc-muted block mb-1">
-                      Tipografía ({TABS_CAPAS.find((c) => c.id === tabCapa)?.label})
+                      {t('coverStudio.typographyLabel', { layer: t(TABS_CAPAS.find((c) => c.id === tabCapa)?.labelKey || 'coverStudio.layerTitle') })}
                     </label>
                     <select
                       value={estiloActivo.tipografia}
@@ -1473,7 +1625,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
 
                   <div className="md:col-span-5">
                     <label className="text-xs font-semibold text-rdc-muted block mb-1">
-                      Estilos de fuente
+                      {t('coverStudio.fontStylesLabel')}
                     </label>
                     <div className="grid grid-cols-3 gap-1.5">
                       <button
@@ -1484,7 +1636,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                             ? 'bg-rdc-accent text-white border-rdc-accent'
                             : 'bg-rdc-primary border-rdc-border text-rdc-muted hover:text-rdc-text'
                         }`}
-                        title="Negrita (B)"
+                        title={t('coverStudio.boldTooltip')}
                       >
                         <Bold className="w-3.5 h-3.5" />
                         <span>B</span>
@@ -1497,7 +1649,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                             ? 'bg-rdc-accent text-white border-rdc-accent'
                             : 'bg-rdc-primary border-rdc-border text-rdc-muted hover:text-rdc-text'
                         }`}
-                        title="Cursiva (I)"
+                        title={t('coverStudio.italicTooltip')}
                       >
                         <Italic className="w-3.5 h-3.5" />
                         <span>I</span>
@@ -1510,7 +1662,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                             ? 'bg-rdc-accent text-white border-rdc-accent'
                             : 'bg-rdc-primary border-rdc-border text-rdc-muted hover:text-rdc-text'
                         }`}
-                        title="Mayúsculas (AA)"
+                        title={t('coverStudio.uppercaseTooltip')}
                       >
                         <CaseUpper className="w-3.5 h-3.5" />
                         <span>AA</span>
@@ -1523,7 +1675,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-rdc-muted">Tamaño</label>
+                      <label className="text-xs font-semibold text-rdc-muted">{t('coverStudio.sizeLabel')}</label>
                       <span className="text-xs font-mono font-bold text-rdc-accent">{estiloActivo.tamano}px</span>
                     </div>
                     <input
@@ -1540,7 +1692,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
 
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-[var(--mep-text-muted)]">Grosor de borde</label>
+                      <label className="text-xs font-semibold text-[var(--mep-text-muted)]">{t('coverStudio.strokeWidthLabel')}</label>
                       <span className="text-xs font-mono font-bold text-[var(--mep-accent)]">{estiloActivo.grosorBorde}px</span>
                     </div>
                     <input
@@ -1557,7 +1709,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
 
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-[var(--mep-text-muted)]">Intensidad de sombra</label>
+                      <label className="text-xs font-semibold text-[var(--mep-text-muted)]">{t('coverStudio.shadowIntensityLabel')}</label>
                       <span className="text-xs font-mono font-bold text-[var(--mep-accent)]">{estiloActivo.intensidadSombra}%</span>
                     </div>
                     <input
@@ -1574,7 +1726,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
 
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-[var(--mep-text-muted)]">Espaciado (tracking)</label>
+                      <label className="text-xs font-semibold text-[var(--mep-text-muted)]">{t('coverStudio.trackingLabel')}</label>
                       <span className="text-xs font-mono font-bold text-[var(--mep-accent)]">
                         {Number(estiloActivo.tracking).toFixed(2)}em
                       </span>
@@ -1597,7 +1749,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                   <div>
                     <label className="text-xs font-semibold text-rdc-muted flex items-center gap-1.5 mb-1.5">
                       <Palette className="w-3.5 h-3.5 text-rdc-accent" />
-                      <span>Color de Texto</span>
+                      <span>{t('coverStudio.textColorLabel')}</span>
                     </label>
                     <div className="flex items-center gap-2">
                       <input
@@ -1635,7 +1787,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                   <div>
                     <label className="text-xs font-semibold text-rdc-muted flex items-center gap-1.5 mb-1.5">
                       <Palette className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Color de Borde / Sombra</span>
+                      <span>{t('coverStudio.strokeColorLabel')}</span>
                     </label>
                     <div className="flex items-center gap-2">
                       <input
@@ -1676,7 +1828,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
               <div className="space-y-3">
                 <div>
                   <label className="text-xs font-semibold text-rdc-muted block mb-1.5">
-                    Posición Rápida y Ajuste Vertical Fino (o arrastra en la vista previa)
+                    {t('coverStudio.quickPositionLabel')}
                   </label>
                   <div className="grid grid-cols-3 gap-2">
                     {POSICIONES_VERTICALES.map((preset) => {
@@ -1693,7 +1845,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                           }`}
                         >
                           <Icon className="w-3.5 h-3.5" />
-                          <span>{preset.label}</span>
+                          <span>{t(preset.labelKey)}</span>
                         </button>
                       )
                     })}
@@ -1703,7 +1855,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-[var(--mep-text-muted)]">Posición Y Título</label>
+                      <label className="text-xs font-semibold text-[var(--mep-text-muted)]">{t('coverStudio.titleYLabel')}</label>
                       <span className="text-xs font-mono font-bold text-[var(--mep-accent)]">{tituloPosY}%</span>
                     </div>
                     <input
@@ -1720,7 +1872,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
 
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-[var(--mep-text-muted)]">Posición Y Autor</label>
+                      <label className="text-xs font-semibold text-[var(--mep-text-muted)]">{t('coverStudio.authorYLabel')}</label>
                       <span className="text-xs font-mono font-bold text-[var(--mep-accent)]">{autorPosY}%</span>
                     </div>
                     <input
@@ -1744,10 +1896,10 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
         <div className="xl:col-span-5 xl:sticky xl:top-6 bg-[var(--mep-surface)] border border-[var(--mep-border)] rounded-2xl p-6 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-[var(--mep-text)] font-bold font-titulo text-sm">
-              Vista Previa Editorial en Vivo
+              {t('coverStudio.livePreviewTitle')}
             </h3>
             <span className="text-[11px] font-mono text-[var(--mep-text-muted)]">
-              {mostrarRotulacion ? 'Rotulada · Arrastrable' : 'Ilustración Limpia'}
+              {mostrarRotulacion ? t('coverStudio.previewBadgeLettered') : t('coverStudio.previewBadgeClean')}
             </span>
           </div>
 
@@ -1756,9 +1908,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
             <div className="bg-[var(--mep-bg)] border border-[var(--mep-border)] rounded-xl p-3 space-y-2.5 text-xs">
               <div className="flex items-start gap-2 text-[var(--mep-text)] leading-snug">
                 <AlertTriangle className="w-4 h-4 text-[var(--mep-accent)] flex-shrink-0 mt-0.5" />
-                <span>
-                  Esta imagen es una portada antigua con texto ya incrustado (<code className="font-mono text-[10px]">_cover_titled</code>). Para evitar texto doble al rotular, sustitúyela por una base limpia:
-                </span>
+                <span>{t('coverStudio.legacyTitledWarning')}</span>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
@@ -1768,7 +1918,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                   className="px-2.5 py-1.5 rounded-lg bg-[var(--mep-accent)] hover:opacity-90 text-[var(--mep-accent-text)] font-titulo font-bold text-[11px] flex items-center gap-1 cursor-pointer transition-opacity"
                 >
                   <Sparkles className="w-3 h-3" />
-                  <span>Regenerar Ilustración Base</span>
+                  <span>{t('coverStudio.regenerateBaseBtn')}</span>
                 </button>
                 <button
                   type="button"
@@ -1777,7 +1927,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                   className="px-2.5 py-1.5 rounded-lg bg-[var(--mep-surface)] hover:border-[var(--mep-accent)] border border-[var(--mep-border)] text-[var(--mep-text)] font-titulo font-bold text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   <Upload className="w-3 h-3 text-[var(--mep-accent)]" />
-                  <span>Subir Imagen Base desde PC</span>
+                  <span>{t('coverStudio.uploadBaseBtn')}</span>
                 </button>
               </div>
             </div>
@@ -1792,7 +1942,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
               <>
                 <img
                   src={obtenerUrlImagen(portadaBase)}
-                  alt="Portada Oficial del Cómic"
+                  alt={t('coverStudio.officialCoverAlt')}
                   className="w-full h-full object-cover select-none pointer-events-none"
                 />
 
@@ -1814,10 +1964,10 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                         className={`absolute left-0 right-0 px-[7%] text-center flex flex-col items-center cursor-ns-resize group ${
                           arrastrandoCapa === 'titulo' ? 'ring-1 ring-amber-400/80 bg-black/15 rounded-lg py-1' : ''
                         }`}
-                        title="Arrastra verticalmente para ajustar la altura del título"
+                        title={t('coverStudio.dragTitleTooltip')}
                       >
                         <span className="opacity-0 group-hover:opacity-90 transition-opacity absolute -top-5 px-2 py-0.5 rounded-full bg-black/75 text-amber-300 text-[9px] font-mono inline-flex items-center gap-1 pointer-events-none">
-                          <GripVertical className="w-2.5 h-2.5" /> Título {tituloPosY}%
+                          <GripVertical className="w-2.5 h-2.5" /> {t('coverStudio.layerTitle')} {tituloPosY}%
                         </span>
                         {tituloTexto.trim() && (
                           <div style={construirEstiloPreview('titulo')}>
@@ -1847,10 +1997,10 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
                         className={`absolute left-0 right-0 px-[7%] text-center cursor-ns-resize group ${
                           arrastrandoCapa === 'autor' ? 'ring-1 ring-amber-400/80 bg-black/15 rounded-lg py-0.5' : ''
                         }`}
-                        title="Arrastra verticalmente para ajustar la altura del autor"
+                        title={t('coverStudio.dragAuthorTooltip')}
                       >
                         <span className="opacity-0 group-hover:opacity-90 transition-opacity absolute -top-5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-black/75 text-amber-300 text-[9px] font-mono inline-flex items-center gap-1 pointer-events-none whitespace-nowrap">
-                          <GripVertical className="w-2.5 h-2.5" /> Autor {autorPosY}%
+                          <GripVertical className="w-2.5 h-2.5" /> {t('coverStudio.layerAuthor')} {autorPosY}%
                         </span>
                         <div style={construirEstiloPreview('autor')}>
                           {autorTexto.trim()}
@@ -1864,10 +2014,10 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
               <div className="text-center p-8 text-rdc-muted">
                 <BookImage className="w-12 h-12 mx-auto mb-3 opacity-35" />
                 <p className="text-sm font-medium text-rdc-text/80">
-                  Aún no hay ilustración base generada
+                  {t('coverStudio.emptyPreviewTitle')}
                 </p>
                 <p className="text-xs text-rdc-muted mt-1 max-w-[260px] mx-auto">
-                  Destila la escena desde tu sinopsis, describe tu cubierta o sube una imagen limpia desde tu PC.
+                  {t('coverStudio.emptyPreviewDesc')}
                 </p>
               </div>
             )}
@@ -1884,12 +2034,12 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
               {guardandoPortada ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Componiendo y guardando...</span>
+                  <span>{t('coverStudio.adoptingBtn')}</span>
                 </>
               ) : (
                 <>
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>Adoptar como Portada del Proyecto</span>
+                  <span>{t('coverStudio.adoptOfficialBtn')}</span>
                 </>
               )}
             </button>
@@ -1899,10 +2049,10 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
               onClick={handleAbrirEditorAvanzado}
               disabled={!proyecto?.id}
               className="w-full py-2.5 bg-[var(--mep-ai-bg)] hover:opacity-90 border border-[var(--mep-ai-border)] disabled:opacity-45 text-[var(--mep-ai-text)] font-titulo font-bold text-xs rounded-xl transition-all flex items-center justify-center gap-2 cursor-pointer shadow-xs"
-              title="Abre la portada en el Editor de Páginas v3 con capas, efectos FX, cartelas, formas y las 18 tipografías"
+              title={t('coverStudio.openAdvancedEditorTooltip')}
             >
               <PenTool className="w-4 h-4" />
-              <span>Editar Portada en Editor Avanzado</span>
+              <span>{t('coverStudio.openAdvancedEditorBtn')}</span>
             </button>
 
             <button
@@ -1914,13 +2064,13 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
               {descargandoPortada ? (
                 <>
                   <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Exportando PNG...</span>
+                  <span>{t('coverStudio.exportingPngBtn')}</span>
                 </>
               ) : (
                 <>
                   <Download className="w-4 h-4" />
                   <span>
-                    {mostrarRotulacion ? 'Descargar Portada Rotulada (PNG)' : 'Descargar Ilustración Base (PNG)'}
+                    {mostrarRotulacion ? t('coverStudio.downloadTitledBtn') : t('coverStudio.downloadCleanBtn')}
                   </span>
                 </>
               )}
@@ -1928,7 +2078,7 @@ export default function PortadaStudio({ proyecto, onActualizar, onIrAGuionista }
           </div>
 
           <p className="text-[11px] text-rdc-muted leading-relaxed">
-            La ilustración base se conserva intacta: puedes cambiar tipografía, colores, grosor de borde, posición vertical o abrirla en el Editor Avanzado (Canvas v3) en cualquier momento.
+            {t('coverStudio.footerNote')}
           </p>
         </div>
       </div>

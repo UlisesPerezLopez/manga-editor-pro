@@ -16,6 +16,9 @@ import {
   ChevronDown,
   ChevronUp,
   FolderOpen,
+  Pencil,
+  Check,
+  X,
 } from 'lucide-react'
 import { obtenerUrlImagen } from '../../services/api'
 import useProjectStore from '../../store/projectStore'
@@ -27,17 +30,23 @@ const COLORES_MODO = {
   aleatorio:  'from-emerald-950 via-teal-950 to-slate-950',
 }
 
-function resolverNombreEstilo(proyecto) {
+function resolverNombreEstilo(proyecto, t) {
   const raw = proyecto?.estilo_visual || proyecto?.estilo_legendario
   if (!raw) return null
   const clean = String(raw).replace(/^aleatorio_/, '').replace(/^legendario_/, '')
   const preset = LEGENDARY_STYLES.find((s) => s.id === clean)
+  if (preset) {
+    return {
+      nombre: t(`legendaryStyles.${clean}.name`, { defaultValue: preset.name }),
+      capitalize: false,
+    }
+  }
   const nombresPersonalizados = {
     raices_de_ceniza: 'Raíces de Ceniza',
-    propio: 'Estilo Propio',
+    propio: t('dashboard.card.customStyle'),
   }
-  const nombre = preset?.name || nombresPersonalizados[clean] || clean.replace(/_/g, ' ')
-  const capitalize = !preset && !nombresPersonalizados[clean]
+  const nombre = nombresPersonalizados[clean] || clean.replace(/_/g, ' ')
+  const capitalize = !nombresPersonalizados[clean]
   return { nombre, capitalize }
 }
 
@@ -48,14 +57,61 @@ export default function ProyectoCard({
   onEliminar,
   onLeer,
   onPortadaActualizada,
+  onRenombrar,
   vista = 'grid',
 }) {
   const { t, i18n } = useTranslation()
-  const { actualizarPortada } = useProjectStore()
+  const { actualizarPortada, renombrarProyecto } = useProjectStore()
   const fileInputRef = useRef(null)
   const [subiendoPortada, setSubiendoPortada] = useState(false)
   const [portadaLocal, setPortadaLocal] = useState(proyecto?.portada_url || stats?.portada_url || null)
   const [statsAbierto, setStatsAbierto] = useState(false)
+  const [editandoNombre, setEditandoNombre] = useState(false)
+  const [nombreBorrador, setNombreBorrador] = useState(proyecto?.nombre || '')
+  const [guardandoNombre, setGuardandoNombre] = useState(false)
+  const [errorNombre, setErrorNombre] = useState(null)
+
+  const iniciarEdicionNombre = (e) => {
+    e.stopPropagation()
+    setNombreBorrador(String(proyecto?.nombre || '').trim())
+    setErrorNombre(null)
+    setEditandoNombre(true)
+  }
+
+  const cancelarEdicionNombre = (e) => {
+    if (e) e.stopPropagation()
+    setEditandoNombre(false)
+    setErrorNombre(null)
+  }
+
+  const confirmarRenombrar = async (e) => {
+    if (e) e.stopPropagation()
+    const limpio = String(nombreBorrador || '').trim()
+    if (!limpio) {
+      setErrorNombre(t('dashboard.card.emptyTitleError'))
+      return
+    }
+    if (limpio.length > 120) {
+      setErrorNombre(t('dashboard.card.maxTitleError'))
+      return
+    }
+    if (limpio === String(proyecto?.nombre || '').trim()) {
+      setEditandoNombre(false)
+      setErrorNombre(null)
+      return
+    }
+    setGuardandoNombre(true)
+    setErrorNombre(null)
+    const res = onRenombrar
+      ? await onRenombrar(proyecto.id, limpio)
+      : await renombrarProyecto(proyecto.id, limpio)
+    setGuardandoNombre(false)
+    if (res?.exito) {
+      setEditandoNombre(false)
+    } else {
+      setErrorNombre(res?.error || t('dashboard.card.renameError'))
+    }
+  }
 
   useEffect(() => {
     setPortadaLocal(proyecto?.portada_url || stats?.portada_url || null)
@@ -63,8 +119,8 @@ export default function ProyectoCard({
 
   const modo = proyecto.modo_creacion || 'propio'
   const gradiente = COLORES_MODO[modo] || COLORES_MODO.propio
-  const estiloInfo = resolverNombreEstilo(proyecto)
-  const formatoLabel = proyecto.formato_lectura === 'manga' ? 'Manga' : 'Occidental'
+  const estiloInfo = resolverNombreEstilo(proyecto, t)
+  const formatoLabel = proyecto.formato_lectura === 'manga' ? t('styleSelector.manga') : t('dashboard.card.westernFormat')
 
   const formatearFecha = (fechaStr) => {
     if (!fechaStr) return '—'
@@ -84,7 +140,7 @@ export default function ProyectoCard({
     const file = e.target.files?.[0]
     if (!file) return
     if (file.size > 5 * 1024 * 1024) {
-      alert('La portada no debe superar los 5MB')
+      alert(t('dashboard.card.coverMaxSizeError'))
       return
     }
     const reader = new FileReader()
@@ -131,39 +187,96 @@ export default function ProyectoCard({
 
         {/* Título + Badges */}
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <h3 className="font-titulo font-bold text-sm text-rdc-text group-hover:text-rdc-accent truncate transition-colors" title={proyecto.nombre}>
-              {proyecto.nombre}
-            </h3>
-            <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-rdc-card border border-rdc-border text-rdc-muted font-titulo shrink-0">
-              {formatoLabel}
-            </span>
-            {estiloInfo && (
-              <span
-                className={`text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--mep-ai-bg)] text-[var(--mep-ai-text)] border border-[var(--mep-ai-border)] font-titulo font-semibold truncate max-w-[115px] hidden xl:inline ${
-                  estiloInfo.capitalize ? 'capitalize' : ''
-                }`}
-                title={estiloInfo.nombre}
+          {editandoNombre ? (
+            <div className="flex flex-col gap-0.5" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center gap-1">
+                <input
+                  type="text"
+                  value={nombreBorrador}
+                  onChange={(e) => {
+                    setNombreBorrador(e.target.value)
+                    if (errorNombre) setErrorNombre(null)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault()
+                      confirmarRenombrar(e)
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault()
+                      cancelarEdicionNombre(e)
+                    }
+                  }}
+                  maxLength={120}
+                  disabled={guardandoNombre}
+                  autoFocus
+                  aria-label={t('dashboard.card.editTitleAria')}
+                  className="h-6 min-w-0 flex-1 max-w-[240px] px-2 rounded-md text-xs font-titulo font-bold bg-[var(--mep-surface)] text-[var(--mep-text)] border border-[var(--mep-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)]"
+                />
+                <button
+                  type="button"
+                  onClick={confirmarRenombrar}
+                  disabled={guardandoNombre}
+                  title={t('dashboard.card.saveTitleTooltip')}
+                  className="h-6 w-6 rounded-md bg-[var(--mep-accent)] hover:bg-[var(--mep-accent-hover)] text-[var(--mep-accent-text)] flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  <Check className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelarEdicionNombre}
+                  disabled={guardandoNombre}
+                  title={t('common.cancel')}
+                  className="h-6 w-6 rounded-md bg-[var(--mep-surface-alt)] hover:bg-[var(--mep-surface)] border border-[var(--mep-border)] text-[var(--mep-text-muted)] hover:text-[var(--mep-text)] flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+              {errorNombre && <span className="text-[10px] text-red-500 font-titulo">{errorNombre}</span>}
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <h3 className="font-titulo font-bold text-sm text-[var(--mep-text)] group-hover:text-[var(--mep-accent)] truncate transition-colors" title={proyecto.nombre}>
+                {proyecto.nombre}
+              </h3>
+              <button
+                type="button"
+                onClick={iniciarEdicionNombre}
+                title={t('dashboard.card.editTitleTooltip')}
+                aria-label={t('dashboard.card.editTitleTooltip')}
+                className="p-1 rounded-md text-[var(--mep-text-muted)] hover:text-[var(--mep-accent)] hover:bg-[var(--mep-surface-alt)] opacity-75 hover:opacity-100 transition-colors cursor-pointer shrink-0"
               >
-                {estiloInfo.nombre}
+                <Pencil className="w-3 h-3" />
+              </button>
+              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-rdc-card border border-rdc-border text-rdc-muted font-titulo shrink-0">
+                {formatoLabel}
               </span>
-            )}
-          </div>
+              {estiloInfo && (
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full bg-[var(--mep-ai-bg)] text-[var(--mep-ai-text)] border border-[var(--mep-ai-border)] font-titulo font-semibold truncate max-w-[115px] hidden xl:inline ${
+                    estiloInfo.capitalize ? 'capitalize' : ''
+                  }`}
+                  title={estiloInfo.nombre}
+                >
+                  {estiloInfo.nombre}
+                </span>
+              )}
+            </div>
+          )}
           <p className="text-[11px] text-rdc-muted mt-0.5 font-titulo">{formatearFecha(proyecto.created_at)}</p>
         </div>
 
         {/* Contadores en línea */}
         <div className="hidden sm:flex items-center gap-2 text-[11px] text-rdc-muted font-mono shrink-0">
-          <span className="flex items-center gap-0.5" title="Personajes">
+          <span className="flex items-center gap-0.5" title={t('dashboard.characters')}>
             <Users className="w-3.5 h-3.5 text-rdc-accent" /> {stats?.num_personajes ?? 0}
           </span>
-          <span className="flex items-center gap-0.5" title="Capítulos">
+          <span className="flex items-center gap-0.5" title={t('dashboard.chapters')}>
             <Layers className="w-3.5 h-3.5 text-rdc-accent" /> {stats?.num_capitulos ?? 0}
           </span>
-          <span className="flex items-center gap-0.5" title="Páginas">
+          <span className="flex items-center gap-0.5" title={t('dashboard.card.pagesLabel')}>
             <FileText className="w-3.5 h-3.5 text-rdc-accent" /> {stats?.num_paginas ?? 0}
           </span>
-          <span className="flex items-center gap-0.5" title="Imágenes IA">
+          <span className="flex items-center gap-0.5" title={t('dashboard.aiImages')}>
             <Sparkles className="w-3.5 h-3.5 text-rdc-accent" /> {stats?.num_imagenes_generadas ?? 0}
           </span>
         </div>
@@ -179,7 +292,7 @@ export default function ProyectoCard({
             className="h-7 px-2.5 rounded-lg bg-rdc-accent hover:bg-rdc-accent-hover text-white text-xs font-titulo font-bold flex items-center gap-1 cursor-pointer transition-colors"
           >
             <FolderOpen className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Abrir</span>
+            <span className="hidden sm:inline">{t('dashboard.card.openBtn')}</span>
           </button>
           <button
             type="button"
@@ -188,10 +301,10 @@ export default function ProyectoCard({
               onLeer(proyecto)
             }}
             className="h-7 px-2.5 rounded-lg bg-rdc-card hover:bg-rdc-primary border border-rdc-border text-rdc-accent text-xs font-titulo font-bold flex items-center gap-1 cursor-pointer transition-colors"
-            title={t('reader.readProject') || 'Leer cómic'}
+            title={t('reader.readProject')}
           >
             <BookOpen className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Leer</span>
+            <span className="hidden sm:inline">{t('dashboard.card.readBtn')}</span>
           </button>
           <button
             type="button"
@@ -200,7 +313,7 @@ export default function ProyectoCard({
               onEliminar(proyecto)
             }}
             className="h-7 w-7 rounded-lg text-rdc-muted hover:text-red-400 hover:bg-red-500/10 flex items-center justify-center cursor-pointer transition-colors"
-            title="Borrar proyecto"
+            title={t('dashboard.card.deleteTooltip')}
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -268,12 +381,71 @@ export default function ProyectoCard({
 
       {/* ── Pie limpio debajo de la cubierta: título 2 líneas completo + fecha + acciones ── */}
       <div className="p-2 flex flex-col gap-1 bg-rdc-secondary">
-        <h3
-          className="font-titulo text-[11px] font-bold leading-snug line-clamp-2 min-h-[28px] text-rdc-text group-hover:text-rdc-accent transition-colors"
-          title={proyecto.nombre}
-        >
-          {proyecto.nombre}
-        </h3>
+        {editandoNombre ? (
+          <div className="flex flex-col gap-1 min-h-[28px]" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                value={nombreBorrador}
+                onChange={(e) => {
+                  setNombreBorrador(e.target.value)
+                  if (errorNombre) setErrorNombre(null)
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    confirmarRenombrar(e)
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault()
+                    cancelarEdicionNombre(e)
+                  }
+                }}
+                maxLength={120}
+                disabled={guardandoNombre}
+                autoFocus
+                aria-label={t('dashboard.card.editTitleAria')}
+                className="h-6 min-w-0 flex-1 px-1.5 rounded-md text-[11px] font-titulo font-bold bg-[var(--mep-surface)] text-[var(--mep-text)] border border-[var(--mep-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)]"
+              />
+              <button
+                type="button"
+                onClick={confirmarRenombrar}
+                disabled={guardandoNombre}
+                title={t('dashboard.card.saveTitleTooltip')}
+                className="h-6 w-6 rounded-md bg-[var(--mep-accent)] hover:bg-[var(--mep-accent-hover)] text-[var(--mep-accent-text)] flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                <Check className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={cancelarEdicionNombre}
+                disabled={guardandoNombre}
+                title={t('common.cancel')}
+                className="h-6 w-6 rounded-md bg-[var(--mep-surface-alt)] hover:bg-[var(--mep-surface)] border border-[var(--mep-border)] text-[var(--mep-text-muted)] hover:text-[var(--mep-text)] flex items-center justify-center cursor-pointer shrink-0 disabled:opacity-50"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+            {errorNombre && <span className="text-[10px] text-red-500 font-titulo leading-none">{errorNombre}</span>}
+          </div>
+        ) : (
+          <div className="flex items-start justify-between gap-1 min-h-[28px]">
+            <h3
+              className="font-titulo text-[11px] font-bold leading-snug line-clamp-2 text-[var(--mep-text)] group-hover:text-[var(--mep-accent)] transition-colors flex-1 min-w-0"
+              title={proyecto.nombre}
+            >
+              {proyecto.nombre}
+            </h3>
+            <button
+              type="button"
+              onClick={iniciarEdicionNombre}
+              title={t('dashboard.card.editTitleTooltip')}
+              aria-label={t('dashboard.card.editTitleTooltip')}
+              className="p-0.5 rounded-md text-[var(--mep-text-muted)] hover:text-[var(--mep-accent)] hover:bg-[var(--mep-surface-alt)] opacity-70 group-hover:opacity-100 transition-colors cursor-pointer shrink-0"
+            >
+              <Pencil className="w-3 h-3" />
+            </button>
+          </div>
+        )}
         <span className="text-[10px] text-rdc-muted opacity-60 font-titulo leading-none mb-1.5">
           {formatearFecha(proyecto.created_at)}
         </span>
@@ -287,10 +459,10 @@ export default function ProyectoCard({
               onLeer(proyecto)
             }}
             className="h-7 px-2 rounded-lg bg-rdc-card hover:bg-rdc-accent text-rdc-accent hover:text-white border border-rdc-border text-[11px] font-titulo font-bold flex items-center gap-1 cursor-pointer transition-colors"
-            title={t('reader.readProject') || 'Leer cómic'}
+            title={t('reader.readProject')}
           >
             <BookOpen className="w-3 h-3" />
-            <span>Leer</span>
+            <span>{t('dashboard.card.readBtn')}</span>
           </button>
 
           <div className="flex items-center gap-1">
@@ -305,7 +477,7 @@ export default function ProyectoCard({
                   ? 'bg-[#F6EFE2] border-[#E2D0B4] text-[#9E6B3B] dark:bg-amber-500/15 dark:border-amber-500/50 dark:text-amber-400'
                   : 'bg-rdc-card border-rdc-border text-rdc-muted hover:text-rdc-text'
               }`}
-              title="Ver información y estadísticas del proyecto"
+              title={t('dashboard.card.statsTooltip')}
             >
               <BarChart3 className="w-3 h-3" />
               {statsAbierto ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
@@ -318,7 +490,7 @@ export default function ProyectoCard({
                 onEliminar(proyecto)
               }}
               className="h-7 w-7 rounded-lg text-rdc-muted hover:text-red-400 hover:bg-red-500/10 flex items-center justify-center cursor-pointer transition-colors"
-              title="Borrar proyecto"
+              title={t('dashboard.card.deleteTooltip')}
             >
               <Trash2 className="w-3 h-3" />
             </button>
@@ -350,10 +522,10 @@ export default function ProyectoCard({
 
             {/* 4 filas limpias en 1 sola columna */}
             {[
-              { label: 'Personajes', val: stats?.num_personajes ?? 0, icon: Users },
-              { label: 'Capítulos', val: stats?.num_capitulos ?? 0, icon: Layers },
-              { label: 'Páginas', val: stats?.num_paginas ?? 0, icon: FileText },
-              { label: 'Imágenes IA', val: stats?.num_imagenes_generadas ?? 0, icon: Sparkles },
+              { label: t('dashboard.characters'), val: stats?.num_personajes ?? 0, icon: Users },
+              { label: t('dashboard.chapters'), val: stats?.num_capitulos ?? 0, icon: Layers },
+              { label: t('dashboard.card.pagesLabel'), val: stats?.num_paginas ?? 0, icon: FileText },
+              { label: t('dashboard.aiImages'), val: stats?.num_imagenes_generadas ?? 0, icon: Sparkles },
             ].map(({ label, val, icon: Icon }) => (
               <div
                 key={label}

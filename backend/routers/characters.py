@@ -2,12 +2,15 @@
 # CRUD completo de personajes para MEP — Manga Editor Pro.
 # Vincula la información narrativa con la generación de retratos de alta fidelidad (FLUX.1 Dev) y Firma Visual.
 
+import io
 import os
 import uuid
 import json
 from pathlib import Path
 from typing import List, Optional, Any
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, status
+from PIL import Image, ImageOps, UnidentifiedImageError
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from database.database import get_db
@@ -19,11 +22,20 @@ from models.schemas import (
     GenerarAvatarPersonajeRequest,
     MensajeRespuesta
 )
-from services.text_engine import text_engine
+from services.text_engine import (
+    text_engine,
+    construir_contexto_narrativo,
+    es_texto_placeholder_personaje,
+)
 from utils.dependencies import get_current_user
 from data.style_bibles import (
     es_estilo_caricatura_o_chibi,
     detectar_genero_personaje,
+    obtener_prefijo_estilo_sdxl,
+    estilo_tiene_lora_real,
+    es_trigger_fantasma_estilo,
+    get_style_negative_tokens,
+    normalizar_prompt_sdxl,
     ADULT_PROPORTIONS_POSITIVE,
     ADULT_PROPORTIONS_NEGATIVE,
 )
@@ -31,6 +43,10 @@ from data.style_bibles import (
 router = APIRouter(tags=["Personajes"])
 
 PERSONAJES_UPLOAD_DIR = Path(__file__).resolve().parent.parent / "uploads" / "personajes"
+EXTENSIONES_RETRATO_PERMITIDAS = {".png", ".jpg", ".jpeg", ".webp"}
+MIMES_RETRATO_PERMITIDOS = {"image/png", "image/jpeg", "image/jpg", "image/webp"}
+MAX_PORTRAIT_BYTES = 10 * 1024 * 1024  # 10 MB
+MAX_PORTRAIT_DIMENSION = 2048
 
 
 async def _generar_ficha_tecnica(
@@ -109,10 +125,43 @@ async def crear_personaje(
             prompt_ia = None
 
     adn = getattr(datos, "adn_visual", None)
+    nombre_limpio = datos.nombre.strip()
+
+    # Evitar duplicados por nombre normalizado dentro del mismo proyecto (upsert seguro)
+    existente = db.query(Personaje).filter(
+        Personaje.id_proyecto == proyecto_id,
+        func.lower(func.trim(Personaje.nombre)) == nombre_limpio.lower(),
+    ).first()
+
+    if existente:
+        desc_nueva = desc_fisica_limpia or datos.descripcion_fisica
+        if desc_nueva and (not existente.descripcion_fisica or es_texto_placeholder_personaje(existente.descripcion_fisica)):
+            existente.descripcion_fisica = desc_nueva
+        if ropa and (not existente.ropa_tipica or es_texto_placeholder_personaje(existente.ropa_tipica)):
+            existente.ropa_tipica = ropa
+        if datos.personalidad and not (existente.personalidad or "").strip():
+            existente.personalidad = datos.personalidad
+        if datos.arco_narrativo and not (existente.arco_narrativo or "").strip():
+            existente.arco_narrativo = datos.arco_narrativo
+        if datos.motivacion and not (existente.motivacion or "").strip():
+            existente.motivacion = datos.motivacion
+        if datos.rol and not (existente.rol or "").strip():
+            existente.rol = datos.rol
+        if datos.avatar_url and not (existente.avatar_url or "").strip():
+            existente.avatar_url = datos.avatar_url
+        if (datos.prompt_visual or prompt_ia) and not (existente.prompt_visual or "").strip():
+            existente.prompt_visual = datos.prompt_visual or prompt_ia
+        if prompt_ia and not (existente.prompt_ia or "").strip():
+            existente.prompt_ia = prompt_ia
+        if adn and not (existente.adn_visual or "").strip():
+            existente.adn_visual = adn
+        db.commit()
+        db.refresh(existente)
+        return existente
 
     nuevo_personaje = Personaje(
         id_proyecto=proyecto_id,
-        nombre=datos.nombre.strip(),
+        nombre=nombre_limpio,
         rol=datos.rol or "protagonista",
         descripcion_fisica=desc_fisica_limpia or datos.descripcion_fisica,
         ropa_tipica=ropa,
@@ -373,10 +422,9 @@ async def generar_avatar_personaje(
         if not estilo_visual:
             estilo_visual = "mortadela_y_salchichon"
 
-    # Extraer trigger word del registro / biblia para colocarlo primero en CLIP
-    reg_estilo = obtener_estilo_de_registro(estilo_visual) or {}
-    biblia_estilo = get_style_bible(estilo_visual) or {}
-    trigger_word = (reg_estilo.get("trigger_word") or biblia_estilo.get("trigger_word") or "").strip()
+    # Obtener prefijo canónico de estilo SDXL (trigger real solo si existe LoRA propio; si no, style_tokens descriptivos reales)
+    prefijo_estilo = obtener_prefijo_estilo_sdxl(estilo_visual)
+    tiene_lora = estilo_tiene_lora_real(estilo_visual)
 
     if es_modo_propio:
         tokens_estilo = get_style_tokens(estilo_visual)
@@ -386,20 +434,25 @@ async def generar_avatar_personaje(
                 tokens_estilo = sp_limpio
             elif sp_limpio.lower() not in tokens_estilo.lower() and tokens_estilo.lower() not in sp_limpio.lower():
                 tokens_estilo = f"{tokens_estilo}, {sp_limpio}"
+        if not prefijo_estilo and tokens_estilo:
+            prefijo_estilo = tokens_estilo
     else:
         tokens_estilo = get_style_tokens(estilo_visual)
 
-    # Separar el trigger_word de los descriptores de técnica artística para no duplicarlo al final
-    tokens_tecnica = (tokens_estilo or "").strip()
-    if trigger_word and tokens_tecnica:
+    # Extraer solo tokens extra que no estén ya en prefijo_estilo ni sean triggers fantasma
+    tokens_tecnica = ""
+    if tokens_estilo:
+        pref_low = (prefijo_estilo or "").lower()
         partes_tec = [
             p.strip()
-            for p in tokens_tecnica.split(",")
-            if p.strip() and p.strip().lower() != trigger_word.lower()
+            for p in tokens_estilo.split(",")
+            if p.strip()
+            and not es_trigger_fantasma_estilo(p.strip(), estilo_visual)
+            and p.strip().lower() not in pref_low
         ]
         tokens_tecnica = ", ".join(partes_tec)
 
-    # 2. Extraer SOLO la descripción cruda del personaje (ANTES de envolverla en la plantilla inglesa)
+    # 2. Extraer SOLO la descripción cruda del personaje (sin apilar sobre prefijos/género/estilos previos)
     if datos and datos.prompt_personalizado and len(datos.prompt_personalizado.strip()) > 3:
         descripcion_cruda = datos.prompt_personalizado.strip()
         if es_modo_propio and esta_contaminado_bruguera(descripcion_cruda):
@@ -409,29 +462,46 @@ async def generar_avatar_personaje(
                 if seg.strip() and not esta_contaminado_bruguera(seg)
             ]
             descripcion_cruda = ", ".join(segmentos).strip()
-        # Eliminar restos de sesgo de personaje/estilo obsoleto si llegan desde borradores antiguos de UI
+        # Limpiar cualquier prefijo previo de estilo/género/retrato y restos obsoletos de UI
         seg_limpios = []
         for seg in descripcion_cruda.split(","):
             s = seg.strip()
             s_low = s.lower()
             if not s:
                 continue
-            if trigger_word and s_low == trigger_word.lower():
-                continue
             if any(b in s_low for b in ("john buscema conan", "ferocious barbarian warrior", "official character concept art sheet")):
                 continue
-            if tokens_tecnica and s_low in tokens_tecnica.lower() and len(s) > 12:
-                continue
             seg_limpios.append(s)
-        descripcion_cruda = ", ".join(seg_limpios).strip()
+        descripcion_cruda = normalizar_prompt_sdxl(
+            prefijo_estilo="",
+            tags_sujeto=f"1boy, 1girl, solo male character, solo female character, solo character portrait of {personaje.nombre}",
+            cuerpo=", ".join(seg_limpios),
+        )
+        # Retirar las etiquetas sentinela de tags_sujeto para quedarnos únicamente con el cuerpo visual limpio
+        _sent = {
+            "1boy",
+            "1girl",
+            "solo male character",
+            "solo female character",
+            f"solo character portrait of {personaje.nombre.lower()}",
+        }
+        descripcion_cruda = ", ".join(
+            s.strip()
+            for s in descripcion_cruda.split(",")
+            if s.strip() and s.strip().lower() not in _sent
+        ).strip()
     else:
         descripcion_cruda = ""
 
     if not descripcion_cruda:
-        adn_desc = (personaje.adn_visual or personaje.descripcion_fisica or "").strip()
-        vestimenta = (personaje.ropa_tipica or getattr(personaje, 'vestimenta', None) or "").strip()
-        if vestimenta and vestimenta.lower() not in adn_desc.lower():
-            adn_desc = f"{adn_desc}, {vestimenta}" if adn_desc else vestimenta
+        desc_ficha = "" if es_texto_placeholder_personaje(personaje.descripcion_fisica) else (personaje.descripcion_fisica or "").strip()
+        vestimenta = "" if es_texto_placeholder_personaje(personaje.ropa_tipica) else (personaje.ropa_tipica or getattr(personaje, 'vestimenta', None) or "").strip()
+        if desc_ficha or vestimenta:
+            adn_desc = desc_ficha
+            if vestimenta and vestimenta.lower() not in adn_desc.lower():
+                adn_desc = f"{adn_desc}, {vestimenta}" if adn_desc else vestimenta
+        else:
+            adn_desc = (personaje.adn_visual or "").strip()
         descripcion_cruda = adn_desc.strip()
 
     # Guardrail obligatorio: bloquear generación sin descripción física/vestimenta suficiente (< 15 caracteres)
@@ -476,33 +546,78 @@ async def generar_avatar_personaje(
     estilo_efectivo_avatar = proyecto.estilo_visual or estilo_visual
     aplicar_proporciones_adultas = not es_estilo_caricatura_o_chibi(estilo_efectivo_avatar)
 
-    # 5. Orden óptimo SDXL CLIP:
-    #    [trigger_word] -> [1girl/1boy guardrail] -> [solo character portrait of Nombre, descripción] -> [adult proportions] -> [style_tokens técnica]
-    bloques_prompt = []
-    if trigger_word:
-        bloques_prompt.append(trigger_word)
+    # 5. Compilación 100 % idempotente (cero duplicados de género/estilo) con acabado de estudio:
+    #    <prefijo_estilo>, <tags_sujeto>, <cuerpo limpio + adult proportions + entorno suave + tokens extra>
+    _TAGS_PLANOS_PROHIBIDOS_AVATAR = (
+        "flat background",
+        "minimal shading",
+        "clean minimal cel shading",
+        "plain white background",
+        "simple background",
+        "flat sticker",
+    )
+    desc_sin_plano = ", ".join(
+        seg.strip()
+        for seg in (descripcion_traducida or "").split(",")
+        if seg.strip() and not any(bad in seg.lower() for bad in _TAGS_PLANOS_PROHIBIDOS_AVATAR)
+    )
 
+    tags_sujeto_partes = []
     if es_personaje_femenino:
-        bloques_prompt.append("1girl, solo female character")
+        tags_sujeto_partes.append("1girl, solo female character")
     elif es_personaje_masculino:
-        bloques_prompt.append("1boy, solo male character")
+        tags_sujeto_partes.append("1boy, solo male character")
+    tags_sujeto_partes.append(f"solo character portrait of {personaje.nombre}")
+    tags_sujeto_str = ", ".join(tags_sujeto_partes)
 
-    desc_low = descripcion_traducida.lower()
-    if f"portrait of {personaje.nombre.lower()}" in desc_low or desc_low.startswith("solo character portrait"):
-        bloques_prompt.append(descripcion_traducida)
-    else:
-        bloques_prompt.append(f"solo character portrait of {personaje.nombre}, {descripcion_traducida}")
-
+    cuerpo_partes = [
+        desc_sin_plano,
+        "upper body portrait, clear detailed face focus, centered composition",
+    ]
     if aplicar_proporciones_adultas:
-        bloques_prompt.append(ADULT_PROPORTIONS_POSITIVE)
+        cuerpo_partes.append(ADULT_PROPORTIONS_POSITIVE)
+    from services.image_generator import (
+        ESTILOS_GRUPO_COMIC_OCCIDENTAL,
+        ESTILOS_RETRO_ANIME_FUERTE,
+        seleccionar_checkpoint_activo,
+    )
+    clave_est_av = (estilo_efectivo_avatar or "").replace("legendario_", "").replace("aleatorio_", "").strip().lower()
+    es_occidental_av = clave_est_av in ESTILOS_GRUPO_COMIC_OCCIDENTAL
+    if not es_occidental_av and clave_est_av not in ESTILOS_RETRO_ANIME_FUERTE:
+        try:
+            ckpt_av = seleccionar_checkpoint_activo(estilo_id=clave_est_av) or ""
+            if "albedobase" in ckpt_av.lower():
+                es_occidental_av = True
+        except Exception:
+            pass
+    if es_occidental_av:
+        cuerpo_partes.append("soft atmospheric background, subtle depth of field, comic book character portrait, clean graphic novel illustration")
+    elif clave_est_av in ESTILOS_RETRO_ANIME_FUERTE:
+        tokens_decada = f"{prefijo_estilo or ''} {get_style_tokens(clave_est_av) or ''}".lower()
+        decada_retro = "1990s" if "1990s" in tokens_decada else "1980s"
+        cuerpo_partes.append(f"{decada_retro} anime character sheet, classic cel animation screenshot, clean visible face")
+    else:
+        cuerpo_partes.append("soft atmospheric background, subtle depth of field, studio anime key visual")
+    if tokens_tecnica:
+        tec_sin_plano = ", ".join(
+            seg.strip()
+            for seg in tokens_tecnica.split(",")
+            if seg.strip() and not any(bad in seg.lower() for bad in _TAGS_PLANOS_PROHIBIDOS_AVATAR)
+        )
+        if tec_sin_plano:
+            cuerpo_partes.append(tec_sin_plano)
 
-    if tokens_tecnica and tokens_tecnica.lower() not in desc_low:
-        bloques_prompt.append(tokens_tecnica)
-
-    prompt_avatar = ", ".join(b.strip(" ,") for b in bloques_prompt if b and b.strip(" ,"))
+    prompt_avatar = normalizar_prompt_sdxl(
+        prefijo_estilo=prefijo_estilo or "",
+        tags_sujeto=tags_sujeto_str,
+        cuerpo=", ".join(p for p in cuerpo_partes if p and p.strip()),
+    )
     prompt_final = ai_router.asegurar_longitud_prompt(prompt_avatar, limite_max=1800)
 
     bloques_neg = []
+    neg_estilo_biblia = get_style_negative_tokens(estilo_efectivo_avatar)
+    if neg_estilo_biblia:
+        bloques_neg.append(neg_estilo_biblia)
     if es_personaje_femenino:
         bloques_neg.append("masculine, bearded man, bare chest")
     elif es_personaje_masculino:
@@ -511,6 +626,7 @@ async def generar_avatar_personaje(
         bloques_neg.append("shirtless, bare chest, topless, loincloth, muscular barbarian")
     if aplicar_proporciones_adultas:
         bloques_neg.append(ADULT_PROPORTIONS_NEGATIVE)
+    bloques_neg.append("full body action leap, tiny distant face, extreme dynamic foreshortening")
     prompt_negativo_avatar = ", ".join(bloques_neg) if bloques_neg else None
 
     # En estilo barabaros con armadura/túnica/vestimenta, reducir fuerza del LoRA a 0.70 para respetar la ropa
@@ -571,6 +687,12 @@ async def generar_avatar_personaje(
     db.commit()
     db.refresh(personaje)
 
+    try:
+        from services.image_generator import sincronizar_retrato_personaje_comfyui
+        sincronizar_retrato_personaje_comfyui(avatar_url=ruta_web, personaje_id=personaje.id)
+    except Exception:
+        pass
+
     return {
         "exito": True,
         "avatar_url": ruta_web,
@@ -579,6 +701,176 @@ async def generar_avatar_personaje(
         "aspect_ratio": aspect_ratio,
         "personaje": personaje
     }
+
+
+# ─── SUBIDA / REEMPLAZO DE RETRATO EXTERNO DESDE PC ─────────────────────────
+
+async def _guardar_retrato_externo_personaje(
+    personaje: Personaje,
+    proyecto: Proyecto,
+    archivo: UploadFile,
+    db: Session,
+) -> dict:
+    """
+    Valida, normaliza con Pillow (RGB/PNG limpio respetando proporción), guarda en
+    `uploads/personajes/`, actualiza `personaje.avatar_url` en BD y sincroniza con
+    ComfyUI (`mep_chars`) para IP-Adapter / plus-face en cualquier proyecto.
+    """
+    nombre_orig = (archivo.filename or "").strip()
+    ext = Path(nombre_orig).suffix.lower()
+    content_type = (archivo.content_type or "").split(";")[0].strip().lower()
+
+    if ext and ext not in EXTENSIONES_RETRATO_PERMITIDAS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Formato de archivo no válido. Solo se permiten imágenes PNG, JPG, JPEG o WEBP.",
+        )
+
+    if content_type and content_type != "application/octet-stream" and content_type not in MIMES_RETRATO_PERMITIDOS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Tipo MIME no permitido ({content_type}). Solo se permiten imágenes PNG, JPG, JPEG o WEBP.",
+        )
+
+    if not ext and content_type not in MIMES_RETRATO_PERMITIDOS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Archivo inválido. Sube una imagen en formato PNG, JPG, JPEG o WEBP.",
+        )
+
+    raw_bytes = await archivo.read()
+    if not raw_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El archivo de imagen está vacío.",
+        )
+
+    if len(raw_bytes) > MAX_PORTRAIT_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="La imagen supera el tamaño máximo permitido de 10 MB.",
+        )
+
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as img_raw:
+            img_raw.load()
+            img_proc = ImageOps.exif_transpose(img_raw)
+            if img_proc.width <= 0 or img_proc.height <= 0:
+                raise ValueError("Dimensiones de imagen inválidas")
+
+            # Mantener relación de aspecto exacta sin deformar; acotar solo si supera 2048 px
+            if max(img_proc.width, img_proc.height) > MAX_PORTRAIT_DIMENSION:
+                img_proc.thumbnail((MAX_PORTRAIT_DIMENSION, MAX_PORTRAIT_DIMENSION), Image.Resampling.LANCZOS)
+
+            if img_proc.mode in ("RGBA", "LA") or (img_proc.mode == "P" and "transparency" in img_proc.info):
+                rgba = img_proc.convert("RGBA")
+                fondo_rgb = Image.new("RGB", rgba.size, (255, 255, 255))
+                fondo_rgb.paste(rgba, mask=rgba.split()[-1])
+                img_final = fondo_rgb
+            elif img_proc.mode != "RGB":
+                img_final = img_proc.convert("RGB")
+            else:
+                img_final = img_proc.copy()
+    except (UnidentifiedImageError, OSError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="El archivo subido no es una imagen válida o está dañado.",
+        )
+
+    PERSONAJES_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    nombre_archivo = f"{proyecto.id}_{personaje.id}_{uuid.uuid4().hex[:8]}.png"
+    ruta_disco = PERSONAJES_UPLOAD_DIR / nombre_archivo
+    ruta_web = f"/uploads/personajes/{nombre_archivo}"
+
+    img_final.save(ruta_disco, format="PNG", optimize=True)
+
+    personaje.avatar_url = ruta_web
+    db.commit()
+    db.refresh(personaje)
+
+    comfy_ref = None
+    try:
+        from services.image_generator import sincronizar_retrato_personaje_comfyui
+        comfy_ref = sincronizar_retrato_personaje_comfyui(
+            avatar_url=ruta_web,
+            personaje_id=personaje.id,
+        )
+    except Exception as err_sync:
+        print(f"⚠️ Aviso sincronizando retrato externo con ComfyUI: {err_sync}")
+
+    personaje_dict = PersonajeRespuestaCompleta.model_validate(personaje).model_dump()
+    return {
+        "exito": True,
+        "avatar_url": ruta_web,
+        "portrait_url": ruta_web,
+        "comfyui_ref": comfy_ref,
+        "personaje": personaje_dict,
+        "mensaje": "Retrato externo subido y sincronizado correctamente.",
+    }
+
+
+@router.post("/characters/{character_id}/upload-portrait")
+async def subir_retrato_personaje(
+    character_id: int,
+    file: UploadFile = File(...),
+    usuario_actual: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Sube o reemplaza el retrato oficial de cualquier personaje desde una imagen externa del PC
+    (PNG, JPG, JPEG, WEBP), la guarda en `uploads/personajes/` y la sincroniza con ComfyUI (`mep_chars`).
+    """
+    personaje = db.query(Personaje).filter(Personaje.id == character_id).first()
+    if not personaje:
+        raise HTTPException(status_code=404, detail="Personaje no encontrado")
+
+    proyecto = db.query(Proyecto).filter(
+        Proyecto.id == personaje.id_proyecto,
+        Proyecto.id_usuario == usuario_actual.id,
+    ).first()
+    if not proyecto:
+        raise HTTPException(status_code=404, detail="Personaje no encontrado")
+
+    return await _guardar_retrato_externo_personaje(
+        personaje=personaje,
+        proyecto=proyecto,
+        archivo=file,
+        db=db,
+    )
+
+
+@router.post("/projects/{proyecto_id}/personajes/{personaje_id}/upload-portrait")
+@router.post("/characters/{proyecto_id}/{personaje_id}/upload-portrait")
+async def subir_retrato_personaje_con_proyecto(
+    proyecto_id: int,
+    personaje_id: int,
+    file: UploadFile = File(...),
+    usuario_actual: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Alias con `proyecto_id` para subir o reemplazar el retrato oficial de un personaje desde el PC.
+    """
+    proyecto = db.query(Proyecto).filter(
+        Proyecto.id == proyecto_id,
+        Proyecto.id_usuario == usuario_actual.id,
+    ).first()
+    if not proyecto:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado")
+
+    personaje = db.query(Personaje).filter(
+        Personaje.id == personaje_id,
+        Personaje.id_proyecto == proyecto_id,
+    ).first()
+    if not personaje:
+        raise HTTPException(status_code=404, detail="Personaje no encontrado")
+
+    return await _guardar_retrato_externo_personaje(
+        personaje=personaje,
+        proyecto=proyecto,
+        archivo=file,
+        db=db,
+    )
 
 
 # ─── CALIBRACIÓN MULTIMODAL DE ADN VISUAL CON GEMINI ─────────────────────────
@@ -641,6 +933,298 @@ async def calibrar_adn_vision(
     }
 
 
+def _compilar_prompt_retrato_sdxl_desde_datos(
+    proyecto: Proyecto,
+    nombre: str,
+    rol: str = "protagonista",
+    descripcion_fisica: str = "",
+    ropa_tipica: str = "",
+    personalidad: str = "",
+    adn_visual: str = "",
+) -> dict:
+    """
+    Compila los campos de la ficha del personaje + estilo_visual del proyecto en un prompt SDXL
+    limpio en inglés visual (trigger_word, 1girl/1boy, descripción traducida, proporciones y tokens de estilo).
+    """
+    from services import ai_router
+    from data.style_bibles import (
+        get_style_tokens,
+        get_style_bible,
+        esta_contaminado_bruguera,
+    )
+    from services.image_generator import obtener_estilo_de_registro
+
+    es_modo_propio = (getattr(proyecto, "modo_creacion", None) or "").strip().lower() == "propio"
+    estilo_visual = proyecto.estilo_visual or proyecto.estilo_legendario
+    if es_modo_propio:
+        if not estilo_visual or estilo_visual == "mortadela_y_salchichon":
+            estilo_visual = "propio"
+    else:
+        if not estilo_visual:
+            estilo_visual = "shonen_legendario"
+
+    prefijo_estilo = obtener_prefijo_estilo_sdxl(estilo_visual)
+
+    if es_modo_propio:
+        tokens_estilo = get_style_tokens(estilo_visual)
+        sp_limpio = (getattr(proyecto, "style_prompt", None) or "").strip()
+        if sp_limpio and not esta_contaminado_bruguera(sp_limpio):
+            if not tokens_estilo:
+                tokens_estilo = sp_limpio
+            elif sp_limpio.lower() not in tokens_estilo.lower() and tokens_estilo.lower() not in sp_limpio.lower():
+                tokens_estilo = f"{tokens_estilo}, {sp_limpio}"
+        if not prefijo_estilo and tokens_estilo:
+            prefijo_estilo = tokens_estilo
+    else:
+        tokens_estilo = get_style_tokens(estilo_visual)
+
+    tokens_tecnica = ""
+    if tokens_estilo:
+        pref_low = (prefijo_estilo or "").lower()
+        partes_tec = [
+            p.strip()
+            for p in tokens_estilo.split(",")
+            if p.strip()
+            and not es_trigger_fantasma_estilo(p.strip(), estilo_visual)
+            and p.strip().lower() not in pref_low
+        ]
+        tokens_tecnica = ", ".join(partes_tec)
+
+    desc_limpia = "" if es_texto_placeholder_personaje(descripcion_fisica) else (descripcion_fisica or "").strip()
+    ropa_limpia = "" if es_texto_placeholder_personaje(ropa_tipica) else (ropa_tipica or "").strip()
+    adn_limpio = (adn_visual or "").strip()
+
+    # Compilar SIEMPRE desde los campos canónicos actuales de la ficha (descripcion_fisica + ropa_tipica)
+    # para evitar que un adn_visual antiguo con ropa vieja contamine el prompt recompilado.
+    partes_crudas = []
+    if desc_limpia or ropa_limpia:
+        if desc_limpia:
+            partes_crudas.append(desc_limpia)
+        if ropa_limpia and ropa_limpia.lower() not in desc_limpia.lower():
+            partes_crudas.append(ropa_limpia)
+    elif adn_limpio:
+        partes_crudas.append(adn_limpio)
+    descripcion_cruda = ", ".join(p for p in partes_crudas if p).strip()
+
+    descripcion_traducida = descripcion_cruda
+    if descripcion_cruda and ai_router.contiene_espanol(descripcion_cruda):
+        try:
+            traducido = ai_router.optimizar_descripcion_escena_con_llm(
+                texto_escena_es=descripcion_cruda,
+                personajes_info=[nombre] if nombre else [],
+            )
+        except Exception:
+            traducido = ""
+        if not traducido or ai_router.contiene_espanol(traducido):
+            traducido = ai_router.traducir_escena_asistida(traducido or descripcion_cruda)
+        descripcion_traducida = (traducido or descripcion_cruda).strip()
+
+    texto_analisis = " ".join([
+        nombre or "",
+        rol or "",
+        descripcion_cruda or "",
+        descripcion_traducida or "",
+        personalidad or "",
+    ]).lower()
+    genero_detectado = detectar_genero_personaje(None, texto_analisis)
+    aplicar_proporciones_adultas = not es_estilo_caricatura_o_chibi(estilo_visual)
+
+    nom_clean = (nombre or "character").strip()
+    tags_sujeto_partes = []
+    if genero_detectado == "female":
+        tags_sujeto_partes.append("1girl, solo female character")
+    elif genero_detectado == "male":
+        tags_sujeto_partes.append("1boy, solo male character")
+    tags_sujeto_partes.append(f"solo character portrait of {nom_clean}")
+    tags_sujeto_str = ", ".join(tags_sujeto_partes)
+
+    cuerpo_partes = []
+    if descripcion_traducida:
+        cuerpo_partes.append(descripcion_traducida)
+    cuerpo_partes.append("upper body portrait, clear detailed face focus, centered composition")
+    if aplicar_proporciones_adultas:
+        cuerpo_partes.append(ADULT_PROPORTIONS_POSITIVE)
+    if tokens_tecnica:
+        cuerpo_partes.append(tokens_tecnica)
+
+    prompt_compilado = normalizar_prompt_sdxl(
+        prefijo_estilo=prefijo_estilo or "",
+        tags_sujeto=tags_sujeto_str,
+        cuerpo=", ".join(p for p in cuerpo_partes if p and p.strip()),
+    )
+    prompt_compilado = ai_router.asegurar_longitud_prompt(prompt_compilado, limite_max=1800)
+
+    return {
+        "prompt_visual": prompt_compilado,
+        "genero_detectado": genero_detectado,
+        "estilo_visual": estilo_visual,
+    }
+
+
+@router.post("/projects/{proyecto_id}/personajes/compilar-prompt-retrato")
+@router.post("/characters/{proyecto_id}/compilar-prompt-retrato")
+async def compilar_prompt_retrato(
+    proyecto_id: int,
+    datos: Optional[dict] = None,
+    usuario_actual: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Compila los campos de la Pestaña 1 (descripción física, vestimenta, rol/género y estilo_visual)
+    en un prompt SDXL limpio en inglés listo para ComfyUI.
+    """
+    proyecto = db.query(Proyecto).filter(
+        Proyecto.id == proyecto_id,
+        Proyecto.id_usuario == usuario_actual.id,
+    ).first()
+    if not proyecto:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado")
+
+    datos = datos or {}
+    compilado = _compilar_prompt_retrato_sdxl_desde_datos(
+        proyecto=proyecto,
+        nombre=datos.get("nombre") or "Character",
+        rol=datos.get("rol") or "protagonista",
+        descripcion_fisica=datos.get("descripcion_fisica") or "",
+        ropa_tipica=datos.get("ropa_tipica") or datos.get("vestimenta") or "",
+        personalidad=datos.get("personalidad") or "",
+        adn_visual=datos.get("adn_visual") or "",
+    )
+    return {
+        "exito": True,
+        **compilado,
+    }
+
+
+def _recolectar_pista_escena_personaje(db: Session, proyecto_id: int, nombre_personaje: str) -> str:
+    """Recoge fragmentos de escenas/sinopsis donde aparece el personaje para guiar su enriquecimiento IA."""
+    from database.models import Capitulo
+
+    nom_low = (nombre_personaje or "").strip().lower()
+    if not nom_low:
+        return ""
+    pistas = []
+    caps = db.query(Capitulo).filter(Capitulo.id_proyecto == proyecto_id).order_by(Capitulo.numero).all()
+    for cap in caps:
+        if cap.sinopsis and nom_low in cap.sinopsis.lower():
+            pistas.append(f"Cap {cap.numero}: {cap.sinopsis[:160]}")
+        if cap.guion_json:
+            try:
+                g = json.loads(cap.guion_json) if isinstance(cap.guion_json, str) else cap.guion_json
+                if isinstance(g, dict):
+                    for esc in g.get("escenas") or []:
+                        for vin in esc.get("vinetas") or []:
+                            pers_v = vin.get("personajes_en_escena") or vin.get("personajes") or []
+                            desc_v = vin.get("descripcion_visual") or ""
+                            if any(isinstance(x, str) and x.strip().lower() == nom_low for x in pers_v) or nom_low in desc_v.lower():
+                                if desc_v:
+                                    pistas.append(desc_v[:140])
+                                if len(pistas) >= 3:
+                                    break
+                        if len(pistas) >= 3:
+                            break
+            except Exception:
+                pass
+        if len(pistas) >= 3:
+            break
+    return " | ".join(pistas[:3])
+
+
+async def _ejecutar_enriquecimiento_personaje(
+    db: Session,
+    usuario_actual: Usuario,
+    personaje: Personaje,
+) -> dict:
+    proyecto = db.query(Proyecto).filter(
+        Proyecto.id == personaje.id_proyecto,
+        Proyecto.id_usuario == usuario_actual.id,
+    ).first()
+    if not proyecto:
+        raise HTTPException(status_code=404, detail="Proyecto no encontrado o sin permisos")
+
+    provider_mode = os.getenv("AI_PROVIDER_MODE", "local").lower()
+    modo_ai = "local" if provider_mode == "local" else (getattr(usuario_actual, "ai_mode", "local") or "local")
+    estilo_visual = proyecto.estilo_visual or proyecto.estilo_legendario or proyecto.modo_creacion
+    contexto_narrativo = construir_contexto_narrativo(db, proyecto.id)
+    pista_escena = _recolectar_pista_escena_personaje(db, proyecto.id, personaje.nombre)
+
+    enriquecidos = await text_engine.enriquecer_personajes_desde_guion(
+        personajes_pendientes=[{
+            "nombre": personaje.nombre,
+            "rol": personaje.rol or "secundario",
+            "descripcion_fisica": "" if es_texto_placeholder_personaje(personaje.descripcion_fisica) else (personaje.descripcion_fisica or ""),
+            "ropa_tipica": "" if es_texto_placeholder_personaje(personaje.ropa_tipica) else (personaje.ropa_tipica or ""),
+            "personalidad": personaje.personalidad or "",
+            "motivacion": personaje.motivacion or "",
+            "pista_escena": pista_escena,
+        }],
+        contexto_narrativo=contexto_narrativo,
+        estilo_visual=estilo_visual,
+        modo=modo_ai,
+    )
+
+    if enriquecidos:
+        ficha = enriquecidos[0]
+        personaje.rol = ficha.get("rol") or personaje.rol or "secundario"
+        personaje.descripcion_fisica = ficha["descripcion_fisica"]
+        personaje.ropa_tipica = ficha["ropa_tipica"]
+        personaje.personalidad = ficha["personalidad"]
+        personaje.motivacion = ficha["motivacion"]
+
+    compilado = _compilar_prompt_retrato_sdxl_desde_datos(
+        proyecto=proyecto,
+        nombre=personaje.nombre,
+        rol=personaje.rol or "secundario",
+        descripcion_fisica=personaje.descripcion_fisica or "",
+        ropa_tipica=personaje.ropa_tipica or "",
+        personalidad=personaje.personalidad or "",
+        adn_visual=personaje.adn_visual or "",
+    )
+    personaje.prompt_visual = compilado["prompt_visual"]
+    db.commit()
+    db.refresh(personaje)
+
+    return {
+        "exito": True,
+        "personaje": personaje,
+        "prompt_visual": personaje.prompt_visual,
+        "genero_detectado": compilado["genero_detectado"],
+        "estilo_visual": compilado["estilo_visual"],
+        "mensaje": f"Ficha de {personaje.nombre} enriquecida con IA desde la Biblia Narrativa.",
+    }
+
+
+@router.post("/characters/{personaje_id}/enriquecer-ia")
+async def enriquecer_personaje_ia_por_id(
+    personaje_id: int,
+    usuario_actual: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Completa o actualiza la ficha de un personaje usando la Biblia Narrativa del proyecto."""
+    personaje = db.query(Personaje).filter(Personaje.id == personaje_id).first()
+    if not personaje:
+        raise HTTPException(status_code=404, detail="Personaje no encontrado")
+    return await _ejecutar_enriquecimiento_personaje(db, usuario_actual, personaje)
+
+
+@router.post("/projects/{proyecto_id}/personajes/{personaje_id}/enriquecer-ia")
+@router.post("/characters/{proyecto_id}/{personaje_id}/enriquecer-ia")
+async def enriquecer_personaje_ia(
+    proyecto_id: int,
+    personaje_id: int,
+    usuario_actual: Usuario = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Completa o actualiza la ficha de un personaje dentro de un proyecto usando la Biblia Narrativa."""
+    personaje = db.query(Personaje).filter(
+        Personaje.id == personaje_id,
+        Personaje.id_proyecto == proyecto_id,
+    ).first()
+    if not personaje:
+        raise HTTPException(status_code=404, detail="Personaje no encontrado")
+    return await _ejecutar_enriquecimiento_personaje(db, usuario_actual, personaje)
+
+
 # ─── IMPORTACIÓN DE PERSONAJES DESDE EL GUION ────────────────────────────────
 
 @router.post("/projects/{proyecto_id}/personajes/importar-del-guion")
@@ -653,10 +1237,14 @@ async def importar_personajes_del_guion(
 ):
     """
     Importa los personajes sugeridos desde la sinopsis del proyecto o guion de capítulos
-    y los añade como fichas de personajes si no existen aún en la base de datos.
+    y enriquece con Ollama + Biblia Narrativa cualquier ficha incompleta, erradicando
+    completamente placeholders genéricos.
     """
     from database.models import Capitulo
     from services.ai_router import generar_texto_guion
+
+    provider_mode = os.getenv("AI_PROVIDER_MODE", "local").lower()
+    modo_ai = "local" if provider_mode == "local" else (getattr(usuario_actual, "ai_mode", "local") or "local")
 
     proyecto = db.query(Proyecto).filter(
         Proyecto.id == proyecto_id,
@@ -671,62 +1259,106 @@ async def importar_personajes_del_guion(
         for p in db.query(Personaje).filter(Personaje.id_proyecto == proyecto_id).all()
     }
 
-    candidatos = []
-    if datos and isinstance(datos.get("personajes"), list):
-        candidatos.extend(datos["personajes"])
-    elif datos and isinstance(datos.get("personajes_sugeridos"), list):
-        candidatos.extend(datos["personajes_sugeridos"])
+    candidatos_por_nombre = {}
 
-    # 1. Intentar extraer de la sinopsis guardada en el proyecto
-    if proyecto.sinopsis:
+    def _registrar_candidato(cand_dict: dict):
+        if not isinstance(cand_dict, dict):
+            return
+        nom = (cand_dict.get("nombre") or "").strip()
+        if not nom or nom.lower() in personajes_existentes:
+            return
+        clave = nom.lower()
+        actual = candidatos_por_nombre.get(clave) or {"nombre": nom}
+        raw_desc_in = (cand_dict.get("descripcion_fisica") or "").strip().lower()
+        if raw_desc_in.startswith("diseño narrativo conceptual:") or raw_desc_in.startswith("diseno narrativo conceptual:"):
+            actual["_tenia_placeholder_conceptual"] = True
+        for campo_dst, fuentes in (
+            ("rol", ("rol",)),
+            ("descripcion_fisica", ("descripcion_fisica", "descripcion", "apariencia", "aspecto", "rasgos", "perfil")),
+            ("ropa_tipica", ("ropa_tipica", "vestimenta", "atuendo", "ropa")),
+            ("personalidad", ("personalidad",)),
+            ("motivacion", ("motivacion", "arco", "arco_narrativo")),
+            ("prompt_visual", ("prompt_visual",)),
+        ):
+            existente_val = (actual.get(campo_dst) or "").strip()
+            if existente_val and not es_texto_placeholder_personaje(existente_val):
+                continue
+            for f_key in fuentes:
+                val = (cand_dict.get(f_key) or "").strip() if isinstance(cand_dict.get(f_key), str) else ""
+                if val and not es_texto_placeholder_personaje(val):
+                    actual[campo_dst] = val
+                    break
+        pista_nueva = (cand_dict.get("pista_escena") or "").strip()
+        if pista_nueva:
+            pista_prev = actual.get("pista_escena") or ""
+            if pista_nueva not in pista_prev:
+                actual["pista_escena"] = f"{pista_prev} | {pista_nueva}".strip(" |")[:360]
+        candidatos_por_nombre[clave] = actual
+
+    if datos and isinstance(datos.get("personajes"), list):
+        for item in datos["personajes"]:
+            _registrar_candidato(item)
+    elif datos and isinstance(datos.get("personajes_sugeridos"), list):
+        for item in datos["personajes_sugeridos"]:
+            _registrar_candidato(item)
+
+    # 1. Extraer de la sinopsis / guion_json guardado en el proyecto
+    for raw_src in (proyecto.sinopsis, getattr(proyecto, "guion_json", None)):
+        if not raw_src:
+            continue
         try:
-            data_sinopsis = json.loads(proyecto.sinopsis)
-            if isinstance(data_sinopsis, dict) and "personajes_sugeridos" in data_sinopsis:
-                candidatos.extend(data_sinopsis["personajes_sugeridos"])
+            data_sin = json.loads(raw_src) if isinstance(raw_src, str) else raw_src
+            if isinstance(data_sin, dict) and isinstance(data_sin.get("personajes_sugeridos"), list):
+                for item in data_sin["personajes_sugeridos"]:
+                    _registrar_candidato(item)
         except Exception:
             pass
 
-    # 2. Intentar extraer de los desgloses guion_json de los capítulos
-    capitulos = db.query(Capitulo).filter(Capitulo.id_proyecto == proyecto_id).all()
-    texto_capitulos_acumulado = []
-
+    # 2. Extraer de los desgloses guion_json de los capítulos (SIN placeholders genéricos)
+    capitulos = db.query(Capitulo).filter(Capitulo.id_proyecto == proyecto_id).order_by(Capitulo.numero).all()
     for cap in capitulos:
-        if cap.sinopsis:
-            texto_capitulos_acumulado.append(f"Capítulo {cap.numero} ({cap.titulo or ''}): {cap.sinopsis}")
         if cap.guion_json:
             try:
                 g_data = json.loads(cap.guion_json) if isinstance(cap.guion_json, str) else cap.guion_json
                 if isinstance(g_data, dict):
-                    if "personajes" in g_data and isinstance(g_data["personajes"], list):
-                        candidatos.extend(g_data["personajes"])
-                    # Extraer menciones en escenas
+                    if isinstance(g_data.get("personajes"), list):
+                        for item in g_data["personajes"]:
+                            if isinstance(item, dict):
+                                _registrar_candidato(item)
+                            elif isinstance(item, str) and item.strip():
+                                _registrar_candidato({
+                                    "nombre": item.strip(),
+                                    "pista_escena": (cap.sinopsis or "")[:180],
+                                })
                     escenas = g_data.get("escenas", [])
                     for esc in escenas:
+                        if not isinstance(esc, dict):
+                            continue
                         for vin in esc.get("vinetas", []):
-                            pers_vin = vin.get("personajes", [])
+                            if not isinstance(vin, dict):
+                                continue
+                            pers_vin = vin.get("personajes_en_escena") or vin.get("personajes") or []
+                            desc_vin = (vin.get("descripcion_visual") or "").strip()
                             if isinstance(pers_vin, list):
                                 for p_nom in pers_vin:
                                     if isinstance(p_nom, str) and p_nom.strip() and p_nom.strip().lower() not in personajes_existentes:
-                                        candidatos.append({
+                                        _registrar_candidato({
                                             "nombre": p_nom.strip(),
                                             "rol": "secundario",
-                                            "descripcion_fisica": f"Personaje que aparece en el Capítulo {cap.numero}",
-                                            "ropa_tipica": "Atuendo acorde a la escena"
+                                            "pista_escena": desc_vin[:180] or (cap.sinopsis or "")[:180],
                                         })
             except Exception:
                 pass
 
-    # 3. Si aún no hay candidatos, usar LLM estructurado para extraerlos del contexto
-    if not candidatos:
+    contexto_narrativo = construir_contexto_narrativo(db, proyecto_id)
+    estilo_visual = proyecto.estilo_visual or proyecto.estilo_legendario or proyecto.modo_creacion
+
+    # 3. Si aún no hay candidatos estructurados, extraer con LLM usando la Biblia Narrativa
+    if not candidatos_por_nombre:
         try:
-            contexto_narrativo = f"""Título: {proyecto.nombre}
-Premisa: {proyecto.premisa or 'Aventura de manga profesional'}
-Sinopsis: {proyecto.sinopsis or 'Historia y personajes de cómic'}
-Capítulos: {' | '.join(texto_capitulos_acumulado[:4]) if texto_capitulos_acumulado else 'Capítulo inicial'}"""
+            prompt_ext = f"""Analiza la Biblia Narrativa de esta obra y extrae la lista de personajes principales, aliados, rivales y antagonistas.
+Cada personaje DEBE tener descripción física detallada (empezando por género y edad aproximada) y vestimenta concreta fiel al estilo.
 
-            prompt_ext = f"""Analiza el contexto de esta obra manga y extrae la lista de personajes principales, aliados, rivales y antagonistas.
-
-Contexto:
 {contexto_narrativo}
 
 Responde ÚNICAMENTE un JSON con este formato exacto:
@@ -734,71 +1366,79 @@ Responde ÚNICAMENTE un JSON con este formato exacto:
   {{
     "nombre": "Nombre",
     "rol": "protagonista",
-    "descripcion_fisica": "Rasgos físicos esenciales",
-    "vestimenta": "Ropa característica",
+    "descripcion_fisica": "Hombre/Mujer de XX años, rasgos físicos detallados",
+    "vestimenta": "Ropa y accesorios concretos acordes al estilo",
     "personalidad": "Personalidad y actitud",
     "motivacion": "Objetivo principal"
   }}
 ]"""
             res_llm = generar_texto_guion(
                 prompt=prompt_ext,
-                system_prompt="Eres un editor manga experto en extracción y diseño de fichas de personajes.",
+                system_prompt="Eres un editor jefe experto en extracción y diseño de fichas de personajes de cómic y manga.",
                 json_mode=True
             )
-            if isinstance(res_llm, list):
-                candidatos.extend(res_llm)
-            elif isinstance(res_llm, dict) and "personajes" in res_llm:
-                candidatos.extend(res_llm["personajes"])
+            lista_ext = res_llm if isinstance(res_llm, list) else (res_llm.get("personajes", []) if isinstance(res_llm, dict) else [])
+            for item in lista_ext:
+                _registrar_candidato(item)
         except Exception as e_llm:
             print(f"⚠️ Extracción LLM de personajes falló: {e_llm}")
 
+    # 4. Enriquecer con Ollama + Biblia Narrativa TODOS los candidatos incompletos o sin físico/ropa concreta
+    pendientes_enriquecer = []
+    for cand in candidatos_por_nombre.values():
+        desc_c = (cand.get("descripcion_fisica") or "").strip()
+        ropa_c = (cand.get("ropa_tipica") or "").strip()
+        if (
+            es_texto_placeholder_personaje(desc_c)
+            or len(desc_c) < 20
+            or es_texto_placeholder_personaje(ropa_c)
+            or len(ropa_c) < 12
+        ):
+            pendientes_enriquecer.append(cand)
+
+    if pendientes_enriquecer:
+        enriquecidos_lista = await text_engine.enriquecer_personajes_desde_guion(
+            personajes_pendientes=pendientes_enriquecer,
+            contexto_narrativo=contexto_narrativo,
+            estilo_visual=estilo_visual,
+            modo=modo_ai,
+        )
+        for enr in enriquecidos_lista:
+            clave_e = (enr.get("nombre") or "").strip().lower()
+            if clave_e in candidatos_por_nombre:
+                cand_ref = candidatos_por_nombre[clave_e]
+                desc_enr = enr["descripcion_fisica"]
+                mot_orig = (cand_ref.get("motivacion") or "").strip()
+                if cand_ref.get("_tenia_placeholder_conceptual") and mot_orig and mot_orig.lower() not in desc_enr.lower():
+                    desc_enr = f"{desc_enr} Motivación: {mot_orig}"
+                cand_ref.update({
+                    "rol": enr.get("rol") or cand_ref.get("rol") or "secundario",
+                    "descripcion_fisica": desc_enr,
+                    "ropa_tipica": enr["ropa_tipica"],
+                    "personalidad": enr["personalidad"],
+                    "motivacion": mot_orig or enr["motivacion"],
+                })
+
+    roles_validos = {"protagonista", "coprotagonista", "antagonista", "rival", "mentor", "apoyo", "secundario"}
     creados = []
-    for cand in candidatos:
-        if not isinstance(cand, dict):
-            continue
+    for cand in candidatos_por_nombre.values():
         nom = (cand.get("nombre") or "").strip()
         if not nom or nom.lower() in personajes_existentes:
             continue
 
-        def _es_placeholder_conceptual(txt: Optional[str]) -> bool:
-            if not txt or not isinstance(txt, str):
-                return True
-            t = txt.strip().lower()
-            return not t or t.startswith("diseño narrativo conceptual:") or t.startswith("diseno narrativo conceptual:")
-
-        rol_cand = (cand.get("rol") or "secundario").strip()
-        personalidad_cand = (cand.get("personalidad") or "").strip()
-        motivacion_cand = (cand.get("motivacion") or cand.get("arco") or cand.get("arco_narrativo") or "").strip()
-        ropa_cand = (cand.get("ropa_tipica") or cand.get("vestimenta") or cand.get("atuendo") or cand.get("ropa") or "").strip()
-
-        desc_candidatas = [
-            cand.get("descripcion_fisica"),
-            cand.get("descripcion"),
-            cand.get("apariencia"),
-            cand.get("aspecto"),
-            cand.get("rasgos"),
-            cand.get("perfil"),
-        ]
-        desc_final = next((d.strip() for d in desc_candidatas if not _es_placeholder_conceptual(d)), "")
-        if not desc_final:
-            partes_ctx = []
-            if rol_cand:
-                partes_ctx.append(f"Rol: {rol_cand}")
-            if personalidad_cand:
-                partes_ctx.append(personalidad_cand)
-            if motivacion_cand:
-                partes_ctx.append(motivacion_cand)
-            desc_final = ". ".join(partes_ctx)
+        rol_cand = (cand.get("rol") or "secundario").strip().lower()
+        if rol_cand not in roles_validos:
+            rol_cand = "secundario"
 
         nuevo = Personaje(
             id_proyecto=proyecto_id,
             nombre=nom,
             rol=rol_cand,
-            descripcion_fisica=desc_final,
-            ropa_tipica=ropa_cand,
-            personalidad=personalidad_cand,
-            motivacion=motivacion_cand,
-            prompt_visual=cand.get("prompt_visual") or None
+            descripcion_fisica=(cand.get("descripcion_fisica") or "").strip(),
+            ropa_tipica=(cand.get("ropa_tipica") or "").strip(),
+            personalidad=(cand.get("personalidad") or "").strip(),
+            motivacion=(cand.get("motivacion") or "").strip(),
+            prompt_visual=cand.get("prompt_visual") or None,
         )
         db.add(nuevo)
         personajes_existentes[nom.lower()] = nuevo
@@ -812,7 +1452,7 @@ Responde ÚNICAMENTE un JSON con este formato exacto:
     return {
         "exito": True,
         "importados": len(creados),
-        "mensaje": f"Se han importado {len(creados)} personaje(s) desde el guion.",
+        "mensaje": f"Se han importado y enriquecido {len(creados)} personaje(s) desde el guion.",
         "personajes": todos
     }
 

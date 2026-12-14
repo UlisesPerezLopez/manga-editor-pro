@@ -160,15 +160,15 @@ export const LEGENDARY_STYLES = [
   // Europeo
   {
     id: "mortadela_y_salchichon",
-    name: "Humor Bruguera",
-    subtitle: "Disfraces absurdos, dinamita y slapstick ibérico",
+    name: "Tebeo Satírico Ibérico",
+    subtitle: "Caricatura exagerada, tinta viva y humor costumbrista",
     school: "europeo",
     icon: "/assets/legendary_styles/mortadela_y_salchichon.png",
-    tecnica_linea: "Trazo caricaturesco expresivo y flexible con extremidades gomosas",
-    estilo_sombreado: "Colores planos saturados con nubes de polvo y líneas de movimiento frenético",
+    tecnica_linea: "Tinta negra viva a plumilla con caricatura exagerada y gestualidad dinámica",
+    estilo_sombreado: "Acuarela y gouache cálido con achurado expresivo y humor costumbrista",
     paleta_colores: ["#7F1D1D", "#DC2626", "#FACC15", "#1E3A8A", "#FFFFFF"],
-    prompt_imagen: "classic Spanish caricature comic style, Escuela Bruguera aesthetic, Francisco Ibáñez cartoon art, thick expressive black ink contours, clean flat primary colors, humorous dynamic cartoon character, lively comic panel composition, traditional European comic coloring",
-    prompt_guion: "Comedia de enredo absurdo y slapstick ibérico. Malentendidos continuos, insultos castizos y huidas finales."
+    prompt_imagen: "satira_iberica, Spanish satirical caricature comic art, expressive black ink linework, warm gouache watercolor",
+    prompt_guion: "Comedia de enredo absurdo y sátira costumbrista ibérica. Malentendidos continuos, réplicas mordaces y remates slapstick."
   },
   {
     id: "superperez",

@@ -10,7 +10,10 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowLeft,
-  BookImage
+  BookImage,
+  Pencil,
+  Check,
+  X
 } from 'lucide-react'
 import useProjectStore from '../store/projectStore'
 import useAuthStore from '../store/authStore'
@@ -46,7 +49,7 @@ function ProjectStudioContent() {
   const { usuario } = useAuthStore()
   const { aiMode, providerMode } = useAiStore()
   const esLocalAI = providerMode === 'local' || aiMode === 'local'
-  const { proyectoActivo, cargarProyecto, cargandoProyecto, resetearEstadoProyecto } = useProjectStore()
+  const { proyectoActivo, cargarProyecto, cargandoProyecto, resetearEstadoProyecto, renombrarProyecto } = useProjectStore()
 
   const tabInicial = searchParams.get('tab')
   const [seccionActiva, setSeccionActiva] = useState(tabInicial || 'firma-visual')
@@ -66,6 +69,49 @@ function ProjectStudioContent() {
   const [nombreEstiloOficial, setNombreEstiloOficial] = useState(null)
   const [cargandoInicial, setCargandoInicial] = useState(true)
   const [errorCarga, setErrorCarga] = useState(null)
+  const [editandoTitulo, setEditandoTitulo] = useState(false)
+  const [tituloBorrador, setTituloBorrador] = useState('')
+  const [guardandoTitulo, setGuardandoTitulo] = useState(false)
+  const [errorTitulo, setErrorTitulo] = useState(null)
+
+  const iniciarEdicionTitulo = () => {
+    const actual = String(proyectoActivo?.nombre || '').trim()
+    setTituloBorrador(actual)
+    setErrorTitulo(null)
+    setEditandoTitulo(true)
+  }
+
+  const cancelarEdicionTitulo = () => {
+    setEditandoTitulo(false)
+    setTituloBorrador('')
+    setErrorTitulo(null)
+  }
+
+  const guardarTituloProyecto = async () => {
+    const limpio = String(tituloBorrador || '').trim()
+    if (!limpio) {
+      setErrorTitulo('El título no puede estar vacío.')
+      return
+    }
+    if (limpio.length > 120) {
+      setErrorTitulo('Máximo 120 caracteres.')
+      return
+    }
+    if (limpio === String(proyectoActivo?.nombre || '').trim()) {
+      setEditandoTitulo(false)
+      setErrorTitulo(null)
+      return
+    }
+    setGuardandoTitulo(true)
+    setErrorTitulo(null)
+    const res = await renombrarProyecto(proyectoActivo?.id || id, limpio)
+    setGuardandoTitulo(false)
+    if (res?.exito) {
+      setEditandoTitulo(false)
+    } else {
+      setErrorTitulo(res?.error || t('dashboard.card.renameError'))
+    }
+  }
 
   // Resolver nombre oficial del estilo desde el registro (ej. raices_de_ceniza -> "Raíces de Ceniza")
   useEffect(() => {
@@ -278,10 +324,71 @@ function ProjectStudioContent() {
             <div className="p-1.5 rounded-lg bg-rdc-card border border-rdc-border">
               {renderModoIcono()}
             </div>
-            <div>
-              <h2 className="font-titulo text-lg text-rdc-text font-semibold leading-none">
-                {nombreProyecto}
-              </h2>
+            <div className="min-w-0">
+              {editandoTitulo ? (
+                <div className="flex flex-col gap-0.5">
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      value={tituloBorrador}
+                      onChange={(e) => {
+                        setTituloBorrador(e.target.value)
+                        if (errorTitulo) setErrorTitulo(null)
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          guardarTituloProyecto()
+                        } else if (e.key === 'Escape') {
+                          e.preventDefault()
+                          cancelarEdicionTitulo()
+                        }
+                      }}
+                      maxLength={120}
+                      disabled={guardandoTitulo}
+                      autoFocus
+                      aria-label={t('dashboard.card.editTitleAria')}
+                      className="h-7 w-48 sm:w-64 px-2 rounded-lg text-sm font-titulo font-semibold bg-[var(--mep-surface)] text-[var(--mep-text)] border border-[var(--mep-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--mep-accent)] transition-colors"
+                    />
+                    <button
+                      type="button"
+                      onClick={guardarTituloProyecto}
+                      disabled={guardandoTitulo}
+                      title={t('dashboard.card.saveTitleTooltip')}
+                      className="h-7 w-7 rounded-lg bg-[var(--mep-accent)] hover:bg-[var(--mep-accent-hover)] text-[var(--mep-accent-text)] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={cancelarEdicionTitulo}
+                      disabled={guardandoTitulo}
+                      title={t('common.cancel')}
+                      className="h-7 w-7 rounded-lg bg-[var(--mep-surface-alt)] hover:bg-[var(--mep-surface)] border border-[var(--mep-border)] text-[var(--mep-text-muted)] hover:text-[var(--mep-text)] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {errorTitulo && (
+                    <span className="text-[10px] text-red-500 font-titulo leading-tight">{errorTitulo}</span>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 group/title">
+                  <h2 className="font-titulo text-lg text-[var(--mep-text)] font-semibold leading-none truncate max-w-[220px] sm:max-w-[320px]" title={nombreProyecto}>
+                    {nombreProyecto}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={iniciarEdicionTitulo}
+                    title={t('dashboard.card.editTitleTooltip')}
+                    aria-label={t('dashboard.card.editTitleTooltip')}
+                    className="p-1 rounded-md text-[var(--mep-text-muted)] hover:text-[var(--mep-accent)] hover:bg-[var(--mep-surface-alt)] border border-transparent hover:border-[var(--mep-border)] transition-colors cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
               <p className="text-rdc-muted text-xs capitalize font-titulo">
                 {t('dashboard.inMode', { mode: modoActual })}
                 {proyectoActivo?.style_locked && ` · ${t('projectStudio.styleLocked') || 'Firma Bloqueada'}`}
@@ -548,7 +655,7 @@ function ProjectStudioContent() {
       <Modal
         abierto={modalGemini}
         onCerrar={() => setModalGemini(false)}
-        titulo={esLocalAI ? 'Local AI: Ollama + ComfyUI' : 'Estado del Servicio IA'}
+        titulo={esLocalAI ? t('aiEngine.localBadgeShort') : t('projectStudio.aiServiceStatus')}
         ancho="max-w-md"
       >
         {!estadoGemini ? (

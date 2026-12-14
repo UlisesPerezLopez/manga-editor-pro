@@ -11,7 +11,25 @@ import base64
 import httpx
 import re
 import urllib.parse
+import contextvars
 from pathlib import Path
+
+_ACTIVE_STYLE_CONTEXT: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
+    "mep_active_style_context", default=None
+)
+
+
+def set_active_style_context(estilo_id: Optional[str]):
+    """Fija el estilo visual activo para la expansión de viñetas sin romper firmas de mocks."""
+    return _ACTIVE_STYLE_CONTEXT.set(estilo_id)
+
+
+def reset_active_style_context(token):
+    """Restaura el contexto previo de estilo visual."""
+    try:
+        _ACTIVE_STYLE_CONTEXT.reset(token)
+    except Exception:
+        pass
 from typing import Optional, List
 from dotenv import load_dotenv
 from openai import OpenAI, APIConnectionError
@@ -123,6 +141,7 @@ async def ollama_chat_async(
     json_mode: bool = False,
     timeout: float = 180.0,
     max_tokens: Optional[int] = None,
+    repeat_penalty: Optional[float] = None,
 ):
     """
     Cliente asíncrono limpio contra Ollama Local (`POST /api/chat`).
@@ -145,7 +164,11 @@ async def ollama_chat_async(
                 "num_ctx": 8192,
             }
             if max_tokens is not None:
-                options["num_predict"] = int(max_tokens)
+                options["num_predict"] = max(64, min(int(max_tokens), 6144))
+            elif json_mode:
+                options["num_predict"] = 4096
+            if repeat_penalty is not None:
+                options["repeat_penalty"] = float(repeat_penalty)
 
             payload: dict = {
                 "model": modelo,
@@ -200,6 +223,7 @@ def ollama_chat_sync(
     json_mode: bool = False,
     timeout: float = 180.0,
     max_tokens: Optional[int] = None,
+    repeat_penalty: Optional[float] = None,
 ):
     """
     Cliente síncrono limpio contra Ollama Local (`POST /api/chat`).
@@ -221,7 +245,11 @@ def ollama_chat_sync(
                 "num_ctx": 8192,
             }
             if max_tokens is not None:
-                options["num_predict"] = int(max_tokens)
+                options["num_predict"] = max(64, min(int(max_tokens), 6144))
+            elif json_mode:
+                options["num_predict"] = 4096
+            if repeat_penalty is not None:
+                options["repeat_penalty"] = float(repeat_penalty)
 
             payload: dict = {
                 "model": modelo,
@@ -319,15 +347,19 @@ def _guardar_imagen_local(img_bytes: bytes, proyecto_id: Optional[int] = None, s
 
 
 def asegurar_longitud_prompt(prompt_base: str, limite_max: int = 1800) -> str:
-    """Garantiza que el prompt nunca supere el límite de 2048 caracteres de Cloudflare Workers AI."""
+    """Garantiza que el prompt nunca supere `limite_max` cortando siempre en límite de frase/coma/palabra completa."""
     if not prompt_base or len(prompt_base) <= limite_max:
         return prompt_base or ""
-    
+
+    from data.style_bibles import recortar_en_limite_palabra
+
     recortado = prompt_base[:limite_max]
     ultimo_punto = recortado.rfind('.')
     if ultimo_punto > limite_max // 2:
-        return recortado[:ultimo_punto + 1]
-    return recortado.rstrip() + "..."
+        cand = recortado[:ultimo_punto + 1]
+        if cand.count("(") == cand.count(")"):
+            return cand
+    return recortar_en_limite_palabra(prompt_base, limite_max)
 
 
 # ─── DICCIONARIOS Y AUXILIARES DE TRADUCCIÓN ASISTIDA DE CÓMIC ──────────────
@@ -350,8 +382,11 @@ PALABRAS_ESPANOL = {
     "castaño", "castano", "marrón", "marron", "rubio", "pelirrojo", "canoso",
     "pañuelo", "panuelo", "cabeza", "camisa", "camiseta", "pantalón", "pantalon",
     "pantalones", "remangada", "remangadas", "remangado", "remangados",
-    "descalzo", "descalza", "botas", "sandalias", "zapatos", "capa", "túnica",
-    "tunica", "vestido", "traje", "chaleco", "chaqueta", "armadura", "guantes",
+    "descalzo", "descalza", "botas", "sandalias", "zapatos", "capa", "capas", "túnica",
+    "tunica", "túnicas", "tunicas", "vestido", "traje", "chaleco", "chaqueta", "armadura", "armaduras",
+    "fluida", "fluidas", "fluido", "fluidos", "bronce", "estelar", "estrellado", "astrolabio", "guantes",
+    "ligera", "ligeras", "ligero", "ligeros", "heraldo", "heraldos",
+    "astrológica", "astrologica", "astrológicas", "astrologicas", "astrológico", "astrologico",
     "siglo", "europeo", "europea", "lleva", "viste", "tiene", "retrato",
     "atuendo", "vestimenta", "ropa", "expresión", "expresion", "mirada",
     "alta", "esbelta", "esbelto", "sombras", "sombra", "devoradora", "carencia",
@@ -424,6 +459,11 @@ DICCIONARIO_FRASES_ES_EN = [
     (r"\bcamisa blanca remangada\b", "rolled-up white shirt"),
     (r"\bpantalones marrones remangados\b", "rolled-up brown trousers"),
     (r"\bpantalón marrón remangado\b", "rolled-up brown trousers"),
+    (r"\barmaduras fluidas\b", "flowing armor"),
+    (r"\barmadura fluida\b", "flowing armor"),
+    (r"\barmaduras ligeras\b", "lightweight armor"),
+    (r"\barmadura ligera\b", "lightweight armor"),
+    (r"\blight\s+armor\s+ligeras?\b", "lightweight armor"),
     (r"\ben la cabeza\b", "on his head"),
 ]
 
@@ -552,7 +592,36 @@ DICCIONARIO_TERMINOS_ES_EN = [
     (r"\bvestido\b", "dress"),
     (r"\bcapa\b", "cloak"),
     (r"\bbotas\b", "boots"),
+    (r"\barmaduras\b", "armor"),
     (r"\barmadura\b", "armor"),
+    (r"\bfluidas\b", "flowing"),
+    (r"\bfluida\b", "flowing"),
+    (r"\bfluidos\b", "flowing"),
+    (r"\bfluido\b", "flowing"),
+    (r"\bligeras\b", "lightweight"),
+    (r"\bligera\b", "lightweight"),
+    (r"\bligeros\b", "lightweight"),
+    (r"\bligero\b", "lightweight"),
+    (r"\bheraldos\b", "heralds"),
+    (r"\bheraldo\b", "herald"),
+    (r"\bastrológicas\b", "astrological"),
+    (r"\bastrologicas\b", "astrological"),
+    (r"\bastrológica\b", "astrological"),
+    (r"\bastrologica\b", "astrological"),
+    (r"\bastrológicos\b", "astrological"),
+    (r"\bastrologicos\b", "astrological"),
+    (r"\bastrológico\b", "astrological"),
+    (r"\bastrologico\b", "astrological"),
+    (r"\bcapas\b", "cloaks"),
+    (r"\btúnicas\b", "tunics"),
+    (r"\btunicas\b", "tunics"),
+    (r"\bplateado\b", "silver"),
+    (r"\bplateada\b", "silver"),
+    (r"\bdorado\b", "golden"),
+    (r"\bdorada\b", "golden"),
+    (r"\bbronce\b", "bronze"),
+    (r"\bestelar\b", "starry"),
+    (r"\bastrolabio\b", "astrolabe"),
     (r"\bguantes\b", "gloves"),
     (r"\bchaleco\b", "vest"),
     (r"\bhombreras\b", "shoulder pads"),
@@ -658,17 +727,47 @@ def _proteger_nombres_propios(texto: str, nombres_protegidos: Optional[List[str]
     return res, marcadores
 
 
+def _proteger_fragmentos_entrecomillados(texto: str):
+    """
+    Enmascara fragmentos entrecomillados ("...", «...», “...” y '...' no posesivos)
+    para que la traducción determinista de artículos sueltos (ej. 'la' -> 'the')
+    NUNCA corrompa carteles o citas literales en español.
+    """
+    marcadores = {}
+    patron_citas = re.compile(
+        r'("[^"]+"|«[^»]+»|“[^”]+”|(?<![A-Za-z0-9ÁÉÍÓÚáéíóúÑñ])\'[^\']{2,}\'(?![A-Za-z0-9ÁÉÍÓÚáéíóúÑñ]))'
+    )
+
+    def _reemplazar(m):
+        tok = f"__MEPQUOTE{len(marcadores)}__"
+        marcadores[tok] = m.group(0)
+        return tok
+
+    res = patron_citas.sub(_reemplazar, texto)
+    return res, marcadores
+
+
 def traducir_escena_asistida(texto: str, nombres_protegidos: Optional[List[str]] = None) -> str:
-    """Traduce de forma determinista y asistida escenas de cómic/manga de español a inglés preservando nombres propios."""
+    """Traduce de forma determinista y asistida escenas de cómic/manga de español a inglés preservando nombres propios y textos entrecomillados."""
     if not texto or not isinstance(texto, str):
         return ""
-    res, marcadores = _proteger_nombres_propios(texto, nombres_protegidos=nombres_protegidos)
+    res, marcadores_citas = _proteger_fragmentos_entrecomillados(texto)
+    res, marcadores = _proteger_nombres_propios(res, nombres_protegidos=nombres_protegidos)
     for patron, reemplazo in DICCIONARIO_FRASES_ES_EN:
         res = re.sub(patron, reemplazo, res, flags=re.IGNORECASE)
     for patron, reemplazo in DICCIONARIO_TERMINOS_ES_EN:
         res = re.sub(patron, reemplazo, res, flags=re.IGNORECASE)
     for token, nombre_original in marcadores.items():
         res = res.replace(token, nombre_original)
+    for token, cita_original in marcadores_citas.items():
+        res = res.replace(token, cita_original)
+    res = re.sub(r"\b(wearing)(?:\s+\1)+\b", r"\1", res, flags=re.IGNORECASE)
+    res = re.sub(
+        r"\b(?:light\s+armor\s+lightweight|lightweight\s+light\s+armor|lightweight\s+armor\s+lightweight)\b",
+        "lightweight armor",
+        res,
+        flags=re.IGNORECASE,
+    )
     res = re.sub(r'\s+', ' ', res).strip()
     return _sanitizar_anti_subvinetas(res, inyectar_si_falta=False)
 
@@ -771,12 +870,17 @@ def _limpiar_relleno_y_planos_prompt(texto: str, quitar_planos: bool = True) -> 
 def optimizar_descripcion_escena_con_llm(
     texto_escena_es: str,
     personajes_info: Optional[List[str]] = None,
-    plano_en: Optional[str] = None
+    plano_en: Optional[str] = None,
+    estilo_id: Optional[str] = None,
 ) -> str:
     """Traduce y condensa fielmente la escena del usuario en etiquetas visuales directas en inglés para SDXL."""
     texto_limpio = (texto_escena_es or "").strip()
     if not texto_limpio:
         return ""
+
+    estilo_efectivo = estilo_id or _ACTIVE_STYLE_CONTEXT.get()
+    from services.ai_orchestrator import es_estilo_occidental, sanitizar_estilo_occidental_si_aplica
+    es_occ = es_estilo_occidental(estilo_efectivo)
 
     sys_prompt = (
         "You are an SDXL visual prompt translator and condenser. "
@@ -785,10 +889,16 @@ def optimizar_descripcion_escena_con_llm(
         "Return ONLY direct, concise comma-separated visual tags and short visual phrases in English for a single continuous full-bleed illustration. "
         "NEVER write narrative filler prose like 'The scene captures...', 'This illustration shows...', or 'A comic panel depicting...'. "
         "NEVER include 'comic style', 'detailed comic style', 'manga page', 'comic page', 'comic strip', or 'multiple panels' because they cause unwanted split-panel grids. "
+        "NEVER include 'photorealistic', 'photorealistic texture', or 'hyperrealistic' for 2D anime, manga, or comic illustrations. "
         "NEVER prepend camera shot types ('wide establishing shot', 'full body shot', 'medium shot', 'close-up shot') because framing is injected separately. "
         "Preserve characters, gender, physical traits, clothing, objects, setting, lighting, and physical actions. "
         "Keep it under 240 characters. Output ONLY the English visual tags without quotes or explanations."
     )
+    if es_occ:
+        sys_prompt += (
+            " WESTERN COMIC / GRAPHIC NOVEL STYLE ACTIVE: use western comic book illustration and graphic novel panel "
+            "terminology; STRICTLY FORBIDDEN to write 'anime style', 'detailed anime style', or 'manga style'."
+        )
     if personajes_info:
         sys_prompt += f" Proper character names to keep verbatim (do NOT translate): {', '.join(personajes_info)}."
     if plano_en:
@@ -799,7 +909,8 @@ def optimizar_descripcion_escena_con_llm(
 
     resultado = traducir_texto(texto_limpio, sys_prompt, timeout=30.0)
     limpio = _limpiar_relleno_y_planos_prompt(resultado, quitar_planos=True)
-    return _sanitizar_anti_subvinetas(limpio, inyectar_si_falta=False)
+    limpio = _sanitizar_anti_subvinetas(limpio, inyectar_si_falta=False)
+    return sanitizar_estilo_occidental_si_aplica(limpio, estilo_id=estilo_efectivo)
 
 
 def traducir_y_optimizar_prompt_flux(
@@ -819,7 +930,13 @@ def traducir_y_optimizar_prompt_flux(
     return optimizar_descripcion_escena_con_llm(texto_evaluar, personajes_info=personajes_info)
 
 
-def generar_texto_guion(prompt: str, system_prompt: str = None, json_mode: bool = False, model: str = None):
+def generar_texto_guion(
+    prompt: str,
+    system_prompt: str = None,
+    json_mode: bool = False,
+    model: str = None,
+    timeout: float = 180.0,
+):
     """
     Genera texto, sinopsis, arcos o guiones técnicos.
     Por defecto opera 100% en LOCAL mediante Ollama (`qwen3:14b` con fallback a `gemma3:12b`).
@@ -845,7 +962,7 @@ def generar_texto_guion(prompt: str, system_prompt: str = None, json_mode: bool 
             models=modelos,
             temperature=0.7,
             json_mode=json_mode,
-            timeout=180.0,
+            timeout=timeout,
         )
 
         if json_mode:
@@ -973,6 +1090,11 @@ def generar_imagen_panel(
     num_personajes: Optional[int] = None,
     prompt_negativo: Optional[str] = None,
     lora_strength_override: Optional[float] = None,
+    face_ref_path: Optional[str] = None,
+    face_ref_personaje_id: Optional[int] = None,
+    face_refs_regional: Optional[List[Any]] = None,
+    regional_prompts: Optional[List[str]] = None,
+    encuadre: Optional[str] = None,
 ):
     """
     Genera viñetas de cómic/manga y portadas oficiales consumiendo exclusivamente
@@ -1015,6 +1137,11 @@ def generar_imagen_panel(
             num_personajes=num_personajes,
             prompt_negativo=prompt_negativo,
             lora_strength_override=lora_strength_override,
+            face_ref_path=face_ref_path,
+            face_ref_personaje_id=face_ref_personaje_id,
+            face_refs_regional=face_refs_regional,
+            regional_prompts=regional_prompts,
+            encuadre=encuadre,
         )
         _last_image_telemetry = dict(telemetry)
         if return_telemetry:
@@ -1151,12 +1278,13 @@ def extraer_adn_visual_multimodal(
     img_bytes = None
     mime_type = "image/png"
 
+    ruta_sin_query = (ruta_imagen or "").strip().split("?", 1)[0].split("#", 1)[0]
     posibles_rutas = []
-    p_orig = Path(ruta_imagen)
+    p_orig = Path(ruta_sin_query)
     if p_orig.is_absolute() and p_orig.exists():
         posibles_rutas.append(p_orig)
     else:
-        limpio = ruta_imagen.lstrip("/").replace("\\", "/")
+        limpio = ruta_sin_query.lstrip("/").replace("\\", "/")
         posibles_rutas.append(Path(limpio))
         posibles_rutas.append(Path("backend") / limpio)
         posibles_rutas.append(Path(__file__).resolve().parent.parent / limpio)

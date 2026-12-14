@@ -30,7 +30,9 @@ export default function ChapterFilmstrip({
   onSeleccionarVineta,
   onMaquetarPagina,
   onAgregarVineta,
-  creandoVineta = false
+  creandoVineta = false,
+  onEliminarVineta,
+  eliminandoVineta = false
 }) {
   const navigate = useNavigate()
   const {
@@ -467,6 +469,25 @@ export default function ChapterFilmstrip({
                               title={`Borrar ilustración de Viñeta ${vNum}`}
                             >
                               🗑️
+                            </button>
+                          )}
+                          {onEliminarVineta && pag.vinetas.length > 1 && (
+                            <button
+                              type="button"
+                              disabled={eliminandoVineta}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                onEliminarVineta(pag.numero, vNum)
+                              }}
+                              className="w-4 h-4 rounded border flex items-center justify-center text-[9px] font-bold shadow transition cursor-pointer disabled:opacity-40"
+                              style={{
+                                backgroundColor: 'var(--mep-surface)',
+                                borderColor: 'var(--mep-border)',
+                                color: 'var(--mep-danger, #ef4444)',
+                              }}
+                              title={`Eliminar ranura de Viñeta ${vNum}`}
+                            >
+                              ×
                             </button>
                           )}
                         </div>

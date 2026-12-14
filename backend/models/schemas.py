@@ -84,7 +84,7 @@ class GenerarPortadaRequest(BaseModel):
 
 class ProyectoActualizar(BaseModel):
     """Datos para actualizar información general y narrativa de un proyecto"""
-    nombre: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    nombre: Optional[str] = None
     sinopsis: Optional[str] = None
     resumen: Optional[str] = None
     escenas_json: Optional[Any] = None
@@ -97,6 +97,8 @@ class ProyectoActualizar(BaseModel):
     portada_url: Optional[str] = None
     estilo_visual: Optional[str] = None
     guion_json: Optional[Any] = None
+    sinopsis_contraportada: Optional[str] = None
+    misterio_y_mundo: Optional[str] = None
 
 
 class ProyectoRespuesta(BaseModel):
@@ -245,6 +247,8 @@ class GenerarSinopsisRequest(BaseModel):
     tono: str = Field(default="épico y emotivo")
     premisa: str = Field(min_length=10)
     num_capitulos: int = Field(default=5, ge=1, le=20)
+    id_proyecto: Optional[int] = None
+    estilo_visual: Optional[str] = None
 
 
 class GenerarCapituloRequest(BaseModel):
@@ -255,6 +259,8 @@ class GenerarCapituloRequest(BaseModel):
     genero: str = Field(default="aventura")
     tono: str = Field(default="épico y emotivo")
     guardar_en_bd: bool = Field(default=True)
+    num_paginas: Optional[int] = Field(default=4, ge=1, le=24)
+    vinetas_por_pagina: int = Field(default=4, ge=1, le=8)
 
 
 class GenerarDescripcionVinetaRequest(BaseModel):
@@ -506,3 +512,11 @@ class FlashIdeaRequest(BaseModel):
     genre: Optional[str] = "shonen"
     tone: Optional[str] = "épico"
     language: Optional[str] = "es"
+    modo: Optional[str] = "premisa"  # "premisa" | "capitulo"
+    id_proyecto: Optional[int] = None
+    capitulo_num: Optional[int] = None
+    estilo_visual: Optional[str] = None
+    titulo_proyecto: Optional[str] = None
+    orientacion_usuario: Optional[str] = None
+    ideas_previas: List[str] = Field(default_factory=list)
+    excluir_ideas: List[str] = Field(default_factory=list)
