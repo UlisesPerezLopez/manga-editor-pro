@@ -12,6 +12,7 @@ import httpx
 import re
 import urllib.parse
 import contextvars
+from typing import Optional
 from pathlib import Path
 
 _ACTIVE_STYLE_CONTEXT: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
