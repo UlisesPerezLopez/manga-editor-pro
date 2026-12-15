@@ -903,11 +903,12 @@ class TestE2EPipeline:
         with patch("services.image_generator.obtener_checkpoints_comfyui", return_value=[]), \
              patch("services.image_generator.obtener_imagenes_loadimage_comfyui", return_value=[]):
             # Caso A: Raíces de Ceniza (con LoRA activo -> strength_model > 0 y <= 0.65, weight_style == 0.0, weight_composition == 0.0)
-            wf_raices = construir_workflow_dinamico(
-                tipo_workflow="facedetailer",
-                prompt_positivo=prompt_enviado,
-                estilo_id="raices_de_ceniza"
-            )
+            with patch("services.image_generator._verificar_lora_en_disco", return_value=True):
+                wf_raices = construir_workflow_dinamico(
+                    tipo_workflow="facedetailer",
+                    prompt_positivo=prompt_enviado,
+                    estilo_id="raices_de_ceniza"
+                )
             assert wf_raices["39"]["inputs"]["weight_composition"] == 0.0
             assert wf_raices["17"]["inputs"]["strength_model"] > 0.0
             assert wf_raices["17"]["inputs"]["strength_model"] <= 0.65
@@ -1412,7 +1413,8 @@ class TestE2EPipeline:
 
         # 6. Verificar weight_style == 0.0 en nodo 39 y strength_model <= 0.65 en nodo 17 para character/controlnet con LoRA activo
         with patch("services.image_generator.obtener_checkpoints_comfyui", return_value=[]), \
-             patch("services.image_generator.obtener_imagenes_loadimage_comfyui", return_value=[]):
+             patch("services.image_generator.obtener_imagenes_loadimage_comfyui", return_value=[]), \
+             patch("services.image_generator._verificar_lora_en_disco", return_value=True):
             wf_char = construir_workflow_dinamico(
                 tipo_workflow="character",
                 prompt_positivo="dark alley at night, rain reflections",
