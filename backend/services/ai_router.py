@@ -12,7 +12,7 @@ import httpx
 import re
 import urllib.parse
 import contextvars
-from typing import Optional
+from typing import Any, Dict, List, Optional, Tuple, Union
 from pathlib import Path
 
 _ACTIVE_STYLE_CONTEXT: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
@@ -31,7 +31,7 @@ def reset_active_style_context(token):
         _ACTIVE_STYLE_CONTEXT.reset(token)
     except Exception:
         pass
-from typing import Optional, List
+from typing import Any, Dict, List, Optional, Tuple, Union, List
 from dotenv import load_dotenv
 from openai import OpenAI, APIConnectionError
 from fastapi import HTTPException, status
