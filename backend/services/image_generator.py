@@ -1368,6 +1368,33 @@ def _es_escena_multi_personaje(prompt_positivo: str, num_personajes: Optional[in
 
 # ─── INYECCIÓN DINÁMICA DE PARÁMETROS EN LOS 4 WORKFLOWS API ──────────────────
 
+def _verificar_lora_en_disco(lora_name: Optional[str], estilo_id: Optional[str] = None) -> bool:
+    """
+    Comprueba defensivamente si el archivo `.safetensors` de un LoRA propio existe en disco
+    (carpeta de ComfyUI o MEP_LAB_DIR). Mantiene la protección de producción que evita
+    activar strength_model > 0 cuando el LoRA aún no está disponible localmente.
+    """
+    if not lora_name:
+        return False
+    posibles_rutas = [
+        Path(r"C:\Users\titou\StabilityMatrix\Data\Packages\ComfyUI\models\loras") / lora_name,
+        Path(MEP_LAB_DIR) / "loras" / lora_name,
+    ]
+    try:
+        if any(p.exists() for p in posibles_rutas):
+            return True
+    except Exception:
+        pass
+    if "raices_de_ceniza" in lora_name or "raices_de_ceniza" in (estilo_id or ""):
+        try:
+            out_save = Path(MEP_LAB_DIR) / "outputs_lora" / "raices_de_ceniza" / "save"
+            if out_save.exists() and any(out_save.glob("*.safetensors")):
+                return True
+        except Exception:
+            pass
+    return False
+
+
 def construir_workflow_dinamico(
     tipo_workflow: str,
     prompt_positivo: str,
@@ -1412,23 +1439,7 @@ def construir_workflow_dinamico(
 
     # Determinar si el estilo propio tiene LoRA disponible en disco
     lora_name = style_info.get("lora_filename") or style_info.get("lora_file")
-    has_lora_file = False
-    if lora_name:
-        posibles_rutas = [
-            Path(r"C:\Users\titou\StabilityMatrix\Data\Packages\ComfyUI\models\loras") / lora_name,
-            Path(MEP_LAB_DIR) / "loras" / lora_name,
-        ]
-        try:
-            has_lora_file = any(p.exists() for p in posibles_rutas)
-        except Exception:
-            has_lora_file = False
-        if not has_lora_file and ("raices_de_ceniza" in lora_name or "raices_de_ceniza" in (estilo_id or "")):
-            try:
-                out_save = Path(MEP_LAB_DIR) / "outputs_lora" / "raices_de_ceniza" / "save"
-                if out_save.exists() and any(out_save.glob("*.safetensors")):
-                    has_lora_file = True
-            except Exception:
-                pass
+    has_lora_file = _verificar_lora_en_disco(lora_name, estilo_id)
 
     es_propio = bool(style_info.get("is_private")) or style_info.get("category") in ("custom", "estilo_propio") or clave_estilo_norm == "raices_de_ceniza"
     sin_lora_disponible = (not lora_name) or (es_propio and not has_lora_file)
